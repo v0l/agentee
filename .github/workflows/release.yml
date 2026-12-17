@@ -46,6 +46,10 @@ jobs:
           mkdir -p "dist/$name/skills"
           cp -r skills/agentee "dist/$name/skills/"
           cp README.md LICENSE "dist/$name/"
+          if [[ "${{ matrix.target }}" == *linux* ]]; then
+            cp packaging/linux/agentee.desktop "dist/$name/"
+            cp crates/agentee-view/assets/icon-256.png "dist/$name/agentee.png"
+          fi
           cd dist
           if [[ "${{ matrix.target }}" == *windows* ]]; then
             cp "../target/${{ matrix.target }}/release/agentee.exe" "$name/"
