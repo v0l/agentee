@@ -6,6 +6,9 @@ All notable changes to agentee are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Releases ship a `.deb` for x86_64 and aarch64, published to apt.v0l.io, and an `agentee-bin` package for the AUR.
+
 ## [0.5.0] - 2026-11-16
 
 ### Added
