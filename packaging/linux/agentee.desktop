@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=agentee
+GenericName=Electronic Design Viewer
+Comment=Watch and edit boards, schematics and layouts kept as plain TOML
+Exec=agentee view
+Icon=agentee
+Terminal=false
+Categories=Development;Electronics;Engineering;
+Keywords=pcb;schematic;layout;kicad;

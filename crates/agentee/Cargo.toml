@@ -6,6 +6,28 @@ rust-version.workspace = true
 license.workspace = true
 description = "Electronic design for agents: board spec, symbols, footprints"
 
+[package.metadata.deb]
+name = "agentee"
+maintainer = "v0l <kieran@harkin.me>"
+copyright = "v0l"
+license-file = ["../../LICENSE", "0"]
+section = "electronics"
+priority = "optional"
+depends = "$auto"
+extended-description = """\
+Electronic design for agents. Boards, symbols, footprints, schematics, \
+layouts and simulations are plain TOML that an agent writes and agentee \
+checks and draws. Ships the agentee command line tool and MCP server, \
+the viewer window and the agent skill."""
+assets = [
+    ["target/release/agentee", "usr/bin/", "755"],
+    ["../../packaging/linux/agentee.desktop", "usr/share/applications/", "644"],
+    ["../agentee-view/assets/icon-256.png", "usr/share/icons/hicolor/256x256/apps/agentee.png", "644"],
+    ["../../README.md", "usr/share/doc/agentee/README.md", "644"],
+    ["../../skills/agentee/SKILL.md", "usr/share/agentee/skills/agentee/SKILL.md", "644"],
+    ["../../skills/agentee/practice.md", "usr/share/agentee/skills/agentee/practice.md", "644"],
+]
+
 [dependencies]
 agentee-core.workspace = true
 agentee-kicad.workspace = true
