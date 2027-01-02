@@ -846,7 +846,7 @@ fn stackup_drawing(ui: &mut Ui, b: &Board) {
 }
 
 fn netclasses(ui: &mut Ui, b: &Board) {
-    let analysis = b.analyze();
+    let analysis = b.analyze_with(&agentee_sim::checks::FieldResolver);
     let cols = [
         ("class", 96.0),
         ("layer", 62.0),

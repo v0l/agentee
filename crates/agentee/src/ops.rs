@@ -325,7 +325,7 @@ pub fn show(p: &Project, r: ItemRef) -> Value {
                 "board": b,
                 "copper_layers": b.stackup.copper_names(),
                 "finished_thickness_mm": b.stackup.thickness().to_mm(),
-                "trace_analysis": b.analyze(),
+                "trace_analysis": b.analyze_with(&agentee_sim::checks::FieldResolver),
                 "diagnostics": p.boards[i].diags,
             })
         }
@@ -1102,7 +1102,23 @@ pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
     if let Some(w) = q.width {
         let w = parse(w, Length::parse, "width")?;
         v["width_mm"] = json!(w.to_mm());
-        v["impedance_ohm"] = json!((geometry.impedance(w.to_mm(), gap) * 100.0).round() / 100.0);
+        let z = match (board, layer) {
+            (Some(board), Some(layer)) if geometry.needs_field_solver() => {
+                v["solver"] = json!("field");
+                agentee_sim::checks::impedance_of(
+                    board,
+                    layer,
+                    &agentee_sim::xsection::Trace {
+                        width: w.to_mm(),
+                        diff_gap: gap.diff_gap_mm,
+                        coplanar_gap: gap.coplanar_gap_mm,
+                    },
+                    false,
+                )?
+            }
+            _ => geometry.impedance(w.to_mm(), gap),
+        };
+        v["impedance_ohm"] = json!((z * 100.0).round() / 100.0);
     }
     if let Some(t) = q.target {
         let t = parse(t, Ohms::parse, "target")?;

@@ -1,6 +1,5 @@
 use crate::xsection::{self, Line, Trace};
 use agentee_core::board::{Board, Solver};
-use agentee_core::calc::TraceGeometry;
 use agentee_core::diag::{Diagnostic, Severity};
 use agentee_core::project::Project;
 use agentee_core::units::Length;
@@ -36,7 +35,10 @@ pub fn width_for_field(
     let (mut w0, mut w1) = (trace.width, trace.width * 1.15);
     let (mut z0, mut z1) = (z(w0)?, z(w1)?);
     for _ in 0..12 {
-        if (z1 - target).abs() / target < 0.002 || (z1 - z0).abs() < 1e-9 {
+        if (z1 - target).abs() / target < 0.002 {
+            return Ok(w1);
+        }
+        if (z1 - z0).abs() < 1e-9 {
             break;
         }
         let w2 = (w1 + (target - z1) * (w1 - w0) / (z1 - z0))
@@ -45,7 +47,54 @@ pub fn width_for_field(
         w1 = w2;
         z1 = z(w1)?;
     }
-    Ok(w1)
+    if (z1 - target).abs() / target < 0.002 {
+        return Ok(w1);
+    }
+    Err(format!("field solver did not reach {target} ohm on {layer}: {z1:.2} ohm at {w1} mm"))
+}
+
+pub struct FieldResolver;
+
+impl agentee_core::board::ImpedanceResolver for FieldResolver {
+    fn impedance(
+        &self,
+        board: &Board,
+        layer: &str,
+        width_mm: f64,
+        line: agentee_core::calc::Line,
+    ) -> f64 {
+        let trace = Trace {
+            width: width_mm,
+            diff_gap: line.diff_gap_mm,
+            coplanar_gap: line.coplanar_gap_mm,
+        };
+        match board.stackup.geometry(layer) {
+            Some(g) if g.needs_field_solver() => {
+                impedance_of(board, layer, &trace, false).unwrap_or(f64::NAN)
+            }
+            _ => crate::impedance::formula_impedance(board, layer, width_mm, line),
+        }
+    }
+    fn width_for(
+        &self,
+        board: &Board,
+        layer: &str,
+        seed_mm: f64,
+        line: agentee_core::calc::Line,
+        target: f64,
+    ) -> Option<f64> {
+        let trace = Trace {
+            width: seed_mm,
+            diff_gap: line.diff_gap_mm,
+            coplanar_gap: line.coplanar_gap_mm,
+        };
+        match board.stackup.geometry(layer) {
+            Some(g) if g.needs_field_solver() => {
+                width_for_field(board, layer, &trace, target, false).ok()
+            }
+            _ => crate::impedance::formula_width_for(board, layer, line, target),
+        }
+    }
 }
 pub fn width_for(
     board: &Board,
@@ -135,8 +184,14 @@ pub fn board(board: &Board) -> Vec<(Severity, String, String)> {
     for n in board.netclasses.iter() {
         let explicit = n.solver == Solver::Field;
         for layer in &n.layers {
-            if explicit || is_offset(board, layer) {
+            if (explicit || is_offset(board, layer)) && n.impedance.is_some() {
                 out.extend(field_solve(layer, n, board));
+            } else if explicit && n.impedance.is_none() {
+                out.push((
+                    Severity::Warning,
+                    format!("netclass {}", n.name),
+                    "`solver = \"field\"` without an `impedance` target".into(),
+                ));
             }
         }
     }

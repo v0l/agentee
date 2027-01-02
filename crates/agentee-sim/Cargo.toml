@@ -17,4 +17,6 @@ sims-progress.workspace = true
 serde_json.workspace = true
 wgpu = "30"
 faer = "0.24"
+
+[dev-dependencies]
 toml.workspace = true
