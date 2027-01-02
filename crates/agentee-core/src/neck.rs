@@ -1,4 +1,4 @@
-use crate::board::Board;
+use crate::board::{Board, ImpedanceResolver};
 use crate::drc::CuShape;
 use crate::geom::{self, P};
 use crate::layout::{Layout, NECKDOWN, class_of, glob, under_gap};
@@ -267,7 +267,12 @@ fn joined_pad<'a>(outline: &Vec<P>, others: impl Iterator<Item = &'a Vec<P>>) ->
         .any(|o| !std::ptr::eq(o, outline) && geom::polyline_polygon_distance(&ring, o) < 1e-6)
 }
 
-pub fn neck(layout: &Layout, board: &Board, opts: &NeckOptions) -> Result<NeckResult, String> {
+pub fn neck(
+    layout: &Layout,
+    board: &Board,
+    opts: &NeckOptions,
+    resolver: &dyn ImpedanceResolver,
+) -> Result<NeckResult, String> {
     let world = crate::drc::Ctx::new(
         board,
         &layout.copper,
@@ -292,7 +297,7 @@ pub fn neck(layout: &Layout, board: &Board, opts: &NeckOptions) -> Result<NeckRe
         let class = class_of(board, &net.class);
         let limit = class.and_then(|c| c.neckdown).map(Length::to_mm).unwrap_or(NECKDOWN);
         let floor = match class
-            .and_then(|c| board.impedance_widths(c, &t.layer, Board::NECK_SHARE))
+            .and_then(|c| board.impedance_widths(resolver, c, &t.layer, Board::NECK_SHARE))
             .filter(|(lo, _)| *lo > min_w)
         {
             Some((lo, _)) => (lo, "the width that holds the class impedance"),

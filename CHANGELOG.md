@@ -25,7 +25,8 @@ All notable changes to agentee are listed here. The format follows
 - `calc impedance`, `calc impedance --target`, `show` and `check` solve an offset stripline
   (plane heights more than 5% apart, such as In1.Cu of `jlcpcb-4l-1.6mm-7628`) with the field
   solver instead of the closed form, which read 6 to 9% high. On CPU that is about 2 s for a
-  width solve and 1 s for `check` on `examples/demo`.
+  width solve and 1 s for `check` on `examples/demo`. `route` and `neck` hold the impedance
+  width range on those layers with the same solver.
 - `check` reports boards, schematics, layouts and sims that share a name, as it does symbols and footprints. A command
   that is given such a name, such as `fab`, `route` or `edit pcb`, lists the files and no longer takes the first one.
   So does a file that names one, such as the `board` of a cascade or the `sheets` of a schematic. One that does not

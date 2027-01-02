@@ -4,6 +4,7 @@ mod check;
 mod copy;
 mod deb_depends;
 mod edit;
+mod impedance;
 mod layout_search;
 mod library_find;
 mod manifest;

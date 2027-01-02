@@ -106,6 +106,7 @@ name = "agentee-layout"
 version = "0.7.0"
 dependencies = [
  "agentee-core",
+ "agentee-sim",
  "serde",
  "serde_json",
  "spade",

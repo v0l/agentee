@@ -107,7 +107,8 @@ pub fn tune(model: &mut Model, report: &mut PhaseReport) {
 pub fn neck(model: &mut Model, report: &mut PhaseReport) {
     let Some(plan) = model.detail.as_mut() else { return };
     let opts = agentee_core::neck::NeckOptions::default();
-    let r = match agentee_core::neck::neck(&model.layout, model.board, &opts) {
+    let resolver = agentee_sim::checks::FieldResolver;
+    let r = match agentee_core::neck::neck(&model.layout, model.board, &opts, &resolver) {
         Ok(r) => r,
         Err(e) => {
             report.failed.push(format!("neck: {e}"));

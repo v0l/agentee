@@ -1128,18 +1128,13 @@ pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
                 return Err("offset stripline needs a board to solve with the field solver".into());
             };
             let trace = agentee_sim::xsection::Trace {
-                width: 0.2,
+                width: board.rules.min_track_width.to_mm(),
                 diff_gap: gap.diff_gap_mm,
                 coplanar_gap: gap.coplanar_gap_mm,
             };
-            v["width_for_target_mm"] =
-                match agentee_sim::checks::width_for_field(board, layer, &trace, t.0, false) {
-                    Ok(w) => {
-                        v["solver"] = json!("field");
-                        json!((w * 1e4).round() / 1e4)
-                    }
-                    Err(_) => Value::Null,
-                };
+            let w = agentee_sim::checks::width_for_field(board, layer, &trace, t.0, false)?;
+            v["solver"] = json!("field");
+            v["width_for_target_mm"] = json!((w * 1e4).round() / 1e4);
         } else {
             v["width_for_target_mm"] = match geometry.width_for(t.0, gap) {
                 Some(w) => json!((w * 1e4).round() / 1e4),
@@ -1395,7 +1390,8 @@ pub fn neck(
     };
     let entry = &p.layouts[i];
     let board = p.boards.iter().find(|b| b.name == entry.item.board).ok_or("board is missing")?;
-    let result = agentee_core::neck::neck(&entry.item, &board.item, opts)?;
+    let resolver = agentee_sim::checks::FieldResolver;
+    let result = agentee_core::neck::neck(&entry.item, &board.item, opts, &resolver)?;
     let layout_name = entry.name.clone();
     let path = entry.path.clone();
     let has_zones = !entry.item.zones.is_empty();

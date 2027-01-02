@@ -1319,6 +1319,14 @@ pub trait ImpedanceResolver {
         line: Line,
         target: f64,
     ) -> Option<f64>;
+    fn width_range(
+        &self,
+        board: &Board,
+        layer: &str,
+        nominal_mm: f64,
+        line: Line,
+        allow: f64,
+    ) -> (f64, f64);
 }
 
 pub struct FormulaResolver;
@@ -1336,6 +1344,19 @@ impl ImpedanceResolver for FormulaResolver {
         target: f64,
     ) -> Option<f64> {
         board.stackup.geometry(layer).and_then(|g| g.width_for(target, line))
+    }
+    fn width_range(
+        &self,
+        board: &Board,
+        layer: &str,
+        nominal_mm: f64,
+        line: Line,
+        allow: f64,
+    ) -> (f64, f64) {
+        board
+            .stackup
+            .geometry(layer)
+            .map_or((nominal_mm, nominal_mm), |g| g.width_range(nominal_mm, line, allow))
     }
 }
 
@@ -1760,17 +1781,16 @@ impl Board {
 
     pub fn impedance_widths(
         &self,
+        resolver: &dyn ImpedanceResolver,
         class: &Netclass,
         layer: &str,
         share: f64,
     ) -> Option<(f64, f64)> {
         class.impedance?;
-        let g = self.stackup.geometry(layer)?;
-        if g.needs_field_solver() {
-            return None;
-        }
+        self.stackup.geometry(layer)?;
         let allow = class.impedance_tolerance.0 / 100.0 * share;
-        Some(g.width_range(class.width_on(layer).to_mm(), class.line(), allow))
+        let nominal = class.width_on(layer).to_mm();
+        Some(resolver.width_range(self, layer, nominal, class.line(), allow))
     }
 
     pub fn impedance_gap(&self, class: &Netclass, layer: &str, share: f64) -> Option<f64> {

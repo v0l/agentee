@@ -1,5 +1,6 @@
 use crate::xsection::{self, Line, Trace};
-use agentee_core::board::{Board, Solver};
+use agentee_core::board::{Board, FormulaResolver, ImpedanceResolver, Solver};
+use agentee_core::calc::Line as Wanted;
 use agentee_core::diag::{Diagnostic, Severity};
 use agentee_core::project::Project;
 use agentee_core::units::Length;
@@ -9,6 +10,18 @@ pub fn is_offset(board: &Board, layer: &str) -> bool {
 }
 
 pub fn impedance_of(board: &Board, layer: &str, trace: &Trace, mask: bool) -> Result<f64, String> {
+    static SOLVED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> =
+        std::sync::LazyLock::new(Default::default);
+    let key = format!("{:?}{trace:?}{mask}", xsection::stack(board, layer, mask)?);
+    if let Some(z) = SOLVED.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(*z);
+    }
+    let z = solve_impedance(board, layer, trace, mask)?;
+    SOLVED.lock().unwrap_or_else(|e| e.into_inner()).insert(key, z);
+    Ok(z)
+}
+
+fn solve_impedance(board: &Board, layer: &str, trace: &Trace, mask: bool) -> Result<f64, String> {
     if let Some(gap) = trace.diff_gap {
         return Ok(xsection::pair(
             board,
@@ -32,7 +45,10 @@ pub fn width_for_field(
     let z = |w: f64| -> Result<f64, String> {
         impedance_of(board, layer, &Trace { width: w, ..trace.clone() }, mask)
     };
-    let (mut w0, mut w1) = (trace.width, trace.width * 1.15);
+    let line = Wanted { diff_gap_mm: trace.diff_gap, coplanar_gap_mm: trace.coplanar_gap };
+    let seed =
+        FormulaResolver.width_for(board, layer, trace.width, line, target).unwrap_or(trace.width);
+    let (mut w0, mut w1) = (seed, seed * 1.15);
     let (mut z0, mut z1) = (z(w0)?, z(w1)?);
     for _ in 0..12 {
         if (z1 - target).abs() / target < 0.002 {
@@ -41,8 +57,7 @@ pub fn width_for_field(
         if (z1 - z0).abs() < 1e-9 {
             break;
         }
-        let w2 = (w1 + (target - z1) * (w1 - w0) / (z1 - z0))
-            .clamp(trace.width / 4.0, trace.width * 4.0);
+        let w2 = (w1 + (target - z1) * (w1 - w0) / (z1 - z0)).clamp(seed / 4.0, seed * 4.0);
         (w0, z0) = (w1, z1);
         w1 = w2;
         z1 = z(w1)?;
@@ -55,7 +70,7 @@ pub fn width_for_field(
 
 pub struct FieldResolver;
 
-impl agentee_core::board::ImpedanceResolver for FieldResolver {
+impl ImpedanceResolver for FieldResolver {
     fn impedance(
         &self,
         board: &Board,
@@ -72,7 +87,7 @@ impl agentee_core::board::ImpedanceResolver for FieldResolver {
             Some(g) if g.needs_field_solver() => {
                 impedance_of(board, layer, &trace, false).unwrap_or(f64::NAN)
             }
-            _ => crate::impedance::formula_impedance(board, layer, width_mm, line),
+            _ => FormulaResolver.impedance(board, layer, width_mm, line),
         }
     }
     fn width_for(
@@ -92,8 +107,31 @@ impl agentee_core::board::ImpedanceResolver for FieldResolver {
             Some(g) if g.needs_field_solver() => {
                 width_for_field(board, layer, &trace, target, false).ok()
             }
-            _ => crate::impedance::formula_width_for(board, layer, line, target),
+            _ => FormulaResolver.width_for(board, layer, seed_mm, line, target),
         }
+    }
+    fn width_range(
+        &self,
+        board: &Board,
+        layer: &str,
+        nominal_mm: f64,
+        line: Wanted,
+        allow: f64,
+    ) -> (f64, f64) {
+        if !is_offset(board, layer) {
+            return FormulaResolver.width_range(board, layer, nominal_mm, line, allow);
+        }
+        let trace = Trace {
+            width: nominal_mm,
+            diff_gap: line.diff_gap_mm,
+            coplanar_gap: line.coplanar_gap_mm,
+        };
+        let Ok(z) = impedance_of(board, layer, &trace, false) else {
+            return (nominal_mm, nominal_mm);
+        };
+        let edge =
+            |target| width_for_field(board, layer, &trace, target, false).unwrap_or(nominal_mm);
+        (edge(z * (1.0 + allow)), edge(z * (1.0 - allow)))
     }
 }
 pub fn width_for(

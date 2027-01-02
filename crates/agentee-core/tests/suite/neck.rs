@@ -1,4 +1,5 @@
 use agentee_core::Project;
+use agentee_core::board::FormulaResolver;
 use agentee_core::diag::Severity;
 use agentee_core::geom::{self, P};
 use agentee_core::neck::{NeckOptions, neck};
@@ -148,7 +149,7 @@ fn neck_rewrites_an_end_that_breaks_clearance_near_its_pad() {
     let p = load(&d, &wide);
     assert!(rule(&p, "clearance") > 0, "{:?}", errors(&p));
     let (layout, board) = (&p.layouts[0].item, &p.boards[0].item);
-    let r = neck(layout, board, &NeckOptions::default()).unwrap();
+    let r = neck(layout, board, &NeckOptions::default(), &FormulaResolver).unwrap();
     assert!(r.failed.is_empty(), "{:?}", r.failed);
     assert_eq!(r.necked.len(), 1, "{:?}", r.necked);
     assert_eq!(r.necked[0].why, "clearance near the pad");
@@ -165,7 +166,7 @@ fn neck_rewrites_an_end_that_breaks_clearance_near_its_pad() {
     assert!(errors(&p).is_empty(), "{:?}", errors(&p));
     assert_eq!(rule(&p, "neckdown"), 1);
     let (layout, board) = (&p.layouts[0].item, &p.boards[0].item);
-    let again = neck(layout, board, &NeckOptions::default()).unwrap();
+    let again = neck(layout, board, &NeckOptions::default(), &FormulaResolver).unwrap();
     assert!(again.edits.is_empty() && again.failed.is_empty(), "{:?}", again.necked);
 }
 
@@ -175,7 +176,7 @@ fn neck_steps_a_taper_down_to_a_narrow_pad() {
     let wide = track("P", "F.Cu", None, &[[5.51, 5.0], [5.51, 7.5]]);
     let p = load(&d, &wide);
     let (layout, board) = (&p.layouts[0].item, &p.boards[0].item);
-    let plain = neck(layout, board, &NeckOptions::default()).unwrap();
+    let plain = neck(layout, board, &NeckOptions::default(), &FormulaResolver).unwrap();
     assert_eq!(plain.necked.len(), 1);
     assert_eq!(plain.necked[0].why, "wider than the pad");
     assert_eq!(plain.edits[0].necks.len(), 1);
@@ -183,7 +184,7 @@ fn neck_steps_a_taper_down_to_a_narrow_pad() {
     assert!(n.width <= 0.54 + 1e-9, "neck width {}", n.width);
     assert!(n.points[n.points.len() - 1][1] >= 5.32 - 1e-9, "{:?}", plain.edits);
     let opts = NeckOptions { taper: true, ..Default::default() };
-    let tapered = neck(layout, board, &opts).unwrap();
+    let tapered = neck(layout, board, &opts, &FormulaResolver).unwrap();
     let e = &tapered.edits[0];
     assert!(e.necks.len() > 1, "{:?}", e.necks);
     assert!(e.necks.windows(2).all(|w| w[0].width < w[1].width && w[1].width < 0.8));
@@ -207,7 +208,8 @@ fn neck_leaves_a_track_at_min_width_and_reports_it() {
     let beside = track("E", "F.Cu", Some(0.1), &[[6.26, 9.5], [6.26, 11.0]]);
     let p = load(&d, &format!("{thin}{beside}"));
     let (layout, board) = (&p.layouts[0].item, &p.boards[0].item);
-    let r = neck(layout, board, &NeckOptions { nets: vec!["C".into()], taper: false }).unwrap();
+    let opts = NeckOptions { nets: vec!["C".into()], taper: false };
+    let r = neck(layout, board, &opts, &FormulaResolver).unwrap();
     assert!(r.edits.is_empty());
     assert_eq!(r.failed.len(), 1, "{:?}", r.failed);
     assert!(r.failed[0].why.contains("min_track_width"), "{}", r.failed[0].why);
@@ -230,7 +232,7 @@ min_via_hole_to_copper = "0.5mm"
     assert_eq!(rule(&p, "clearance"), 0, "{:?}", errors(&p));
     assert!(rule(&p, "hole-to-copper") > 0, "{:?}", errors(&p));
     let (layout, board_item) = (&p.layouts[0].item, &p.boards[0].item);
-    let r = neck(layout, board_item, &NeckOptions::default()).unwrap();
+    let r = neck(layout, board_item, &NeckOptions::default(), &FormulaResolver).unwrap();
     assert_eq!(r.necked.len(), 1, "{:?} {:?}", r.necked, r.failed);
     let e = &r.edits[0];
     let n = &e.necks[0];
