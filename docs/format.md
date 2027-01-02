@@ -738,7 +738,9 @@ For each net class and routing layer it finds the trace geometry from the stacku
 are microstrip, inner layers are stripline between the nearest copper above and below), then the
 impedance (Hammerstad-Jensen microstrip, Wheeler stripline, conformal-mapping grounded coplanar
 with the copper's thickness and side walls, all uncoated; the coplanar form lands within 4% of
-the field solver from a 0.08 mm to a 0.21 mm core), the width that meets the target, and the
+the field solver from a 0.08 mm to a 0.21 mm core; an offset stripline is the Cohn exact form
+for each half, corrected for the fringing the two halves miss, within 1.5% of the field solver
+for h2/h1 up to 6), the width that meets the target, and the
 IPC-2221 current capacity. `agentee show <board>` prints all of it as JSON.
 
 With `solver = "field"` the class is checked by the 2D field solver instead: a node-based finite

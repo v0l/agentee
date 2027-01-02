@@ -52,9 +52,20 @@ impl TraceGeometry {
             TraceGeometry::Microstrip { h_mm, .. } => {
                 2.0 * z0 * (1.0 - 0.48 * (-0.96 * gap_mm / h_mm).exp())
             }
-            TraceGeometry::Stripline { h1_mm, h2_mm, t_mm, .. } => {
-                let b = h1_mm + h2_mm + t_mm;
-                2.0 * z0 * (1.0 - 0.347 * (-2.9 * gap_mm / b).exp())
+            TraceGeometry::Stripline { h1_mm, h2_mm, .. } => {
+                let (lo, hi) = if h1_mm <= h2_mm { (h1_mm, h2_mm) } else { (h2_mm, h1_mm) };
+                let off = 1.0 - 2.0 * lo / (lo + hi);
+                let x = gap_mm / lo;
+                let y = w_mm / lo;
+                let coupling = (-0.3281 - 1.9092 * x - 0.3596 * y
+                    + 0.1185 * off
+                    + 1.3595 * off * x
+                    + 0.2877 * off * y
+                    + 0.1553 * x * x
+                    - 0.4123 * off * off
+                    - 0.491 * off * off * x)
+                    .exp();
+                2.0 * z0 * (1.0 - coupling)
             }
         }
     }
@@ -147,9 +158,27 @@ fn symmetric_stripline_z0(w: f64, t: f64, b: f64, er: f64) -> f64 {
 }
 
 pub fn stripline_z0(w: f64, t: f64, h1: f64, h2: f64, er: f64) -> f64 {
-    let z1 = symmetric_stripline_z0(w, t, 2.0 * h1 + t, er);
-    let z2 = symmetric_stripline_z0(w, t, 2.0 * h2 + t, er);
-    2.0 * z1 * z2 / (z1 + z2)
+    if (h1 - h2).abs() < 1e-12 {
+        return symmetric_stripline_z0(w, t, 2.0 * h1 + t, er);
+    }
+    let (lo, hi) = if h1 <= h2 { (h1, h2) } else { (h2, h1) };
+    let c_hat = 0.5
+        * (cohn_c(w, 2.0 * lo + t) * thickness_factor(w, t, 2.0 * lo + t)
+            + cohn_c(w, 2.0 * hi + t) * thickness_factor(w, t, 2.0 * hi + t))
+        / (1.0 - 0.159 * (1.0 - 2.0 * lo / (lo + hi)).powf(1.7) * (-0.85 * w / (lo + hi)).exp());
+    376.73 / (er.sqrt() * c_hat)
+}
+
+fn cohn_c(w: f64, b: f64) -> f64 {
+    let k = (PI * w / (2.0 * b)).tanh();
+    4.0 * elliptic_k(k) / elliptic_k((1.0 - k * k).sqrt())
+}
+
+fn thickness_factor(w: f64, t: f64, b: f64) -> f64 {
+    if t <= 0.0 {
+        return 1.0;
+    }
+    symmetric_stripline_z0(w, 0.0, b, 1.0) / symmetric_stripline_z0(w, t, b, 1.0)
 }
 
 fn elliptic_k(k: f64) -> f64 {
@@ -267,6 +296,20 @@ mod tests {
         let z = stripline_z0(0.15, 0.0152, 0.2, 0.2, 4.4);
         let direct = symmetric_stripline_z0(0.15, 0.0152, 0.4152, 4.4);
         assert!((z - direct).abs() < 1e-9);
+    }
+
+    #[test]
+    fn offset_stripline_matches_field_solver_on_demo_stackup() {
+        for (w, want) in [(0.306108, 46.98), (0.2, 56.95), (0.1, 72.79), (0.5, 35.77)] {
+            let z = stripline_z0(w, 0.0152, 0.2104, 1.065, 4.425);
+            assert!((z - want).abs() / want < 0.01, "w {w}: {z} vs {want}");
+            assert!((stripline_z0(w, 0.0152, 1.065, 0.2104, 4.425) - z).abs() < 1e-9);
+        }
+        let g = TraceGeometry::Stripline { h1_mm: 0.2104, h2_mm: 1.065, er: 4.425, t_mm: 0.0152 };
+        let d = g.differential(0.2, 0.15);
+        assert!((d - 84.94).abs() / 84.94 < 0.02, "{d}");
+        let wd = g.width_for(90.0, Line::differential(0.15)).unwrap();
+        assert!((g.differential(wd, 0.15) - 90.0).abs() < 0.01);
     }
 
     #[test]
