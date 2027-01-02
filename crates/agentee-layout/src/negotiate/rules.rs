@@ -411,7 +411,14 @@ impl Rules {
                 .iter()
                 .map(|l| {
                     class
-                        .and_then(|c| board.impedance_widths(c, l, Board::NECK_SHARE))
+                        .and_then(|c| {
+                            board.impedance_widths(
+                                &agentee_sim::checks::FieldResolver,
+                                c,
+                                l,
+                                Board::NECK_SHARE,
+                            )
+                        })
                         .map_or(rules.min_width, |(lo, _)| lo.max(rules.min_width))
                 })
                 .collect();

@@ -1,5 +1,3 @@
-use std::path::Path;
-
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 #[cfg(unix)]
@@ -19,7 +17,7 @@ fn close_stdout_and_wait(mut child: Child) -> (std::process::ExitStatus, Vec<u8>
 #[cfg(unix)]
 #[test]
 fn printing_commands_die_quietly_on_a_closed_pipe() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/lna");
+    let root = crate::copy::scratch("broken_pipe", "lna", "lna", crate::copy::Options::default());
     let cases: &[&[&str]] = &[
         &["stackups"],
         &["stackups", "--json"],

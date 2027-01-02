@@ -9,6 +9,7 @@ description = "Placement and routing engine for agentee: phases over one board m
 
 [dependencies]
 agentee-core.workspace = true
+agentee-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 spade = "2.15"

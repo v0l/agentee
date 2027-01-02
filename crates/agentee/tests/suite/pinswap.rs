@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// A design in which nets A and B leave U1 crossed, so that swapping its two pins untangles them.
@@ -17,8 +17,7 @@ fn schematic(name: &str) -> String {
     t
 }
 
-/// The schematic after `pinswap --write` swapped the two pins of U1.
-fn swapped(case: &str, mine: &str) -> String {
+fn project(case: &str, mine: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("agentee-pinswap-{case}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     for f in ["symbols", "footprints"] {
@@ -57,6 +56,12 @@ fn swapped(case: &str, mine: &str) -> String {
          [[footprints]]\nref = \"R1\"\nat = [20, 14]\n\
          [[footprints]]\nref = \"R2\"\nat = [20, 6]\n",
     );
+    d
+}
+
+/// The schematic after `pinswap --write` swapped the two pins of U1.
+fn swapped(case: &str, mine: &str) -> String {
+    let d = project(case, mine);
     let out = Command::new(env!("CARGO_BIN_EXE_agentee"))
         .args(["pinswap", "l", "--part", "U1", "--write"])
         .current_dir(&d)
@@ -105,4 +110,22 @@ fn a_pin_swap_follows_nets_in_an_inline_list() {
     let text = swapped("inline", &mine);
     assert!(text.contains("[\"U1.2\", \"R1.1\"]"), "{text}");
     assert!(text.contains("[\"U1.1\", \"R2.1\"]"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pin_swap_keeps_a_schematic_that_was_saved_meanwhile() {
+    let d = project("saved", &schematic("mine"));
+    let theirs = schematic("mine")
+        .replace("\"U1.1\"", "\"U1.x\"")
+        .replace("\"U1.2\"", "\"U1.1\"")
+        .replace("\"U1.x\"", "\"U1.2\"");
+    let args = ["pinswap", "l", "--part", "U1", "--write"];
+    let (code, said) = crate::saved_meanwhile::saved_while_loading(&d, &args, 1, || {
+        std::fs::write(d.join("mine.sch.toml"), &theirs).unwrap()
+    });
+    let text = std::fs::read_to_string(d.join("mine.sch.toml")).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    assert!(text == theirs, "the pins were swapped back, exit {code:?}: {text}");
+    assert!(code == Some(2) && said.contains("mine.sch.toml changed since it was read"), "{said}");
 }

@@ -40,6 +40,16 @@ impl TraceGeometry {
         matches!(self, TraceGeometry::Microstrip { .. })
     }
 
+    pub fn needs_field_solver(&self) -> bool {
+        match *self {
+            TraceGeometry::Stripline { h1_mm, h2_mm, .. } => {
+                let (lo, hi) = if h1_mm <= h2_mm { (h1_mm, h2_mm) } else { (h2_mm, h1_mm) };
+                hi / lo > 1.05
+            }
+            _ => false,
+        }
+    }
+
     pub fn copper_mm(&self) -> f64 {
         match *self {
             TraceGeometry::Microstrip { t_mm, .. } | TraceGeometry::Stripline { t_mm, .. } => t_mm,
@@ -276,6 +286,18 @@ mod tests {
         let z = stripline_z0(0.15, 0.0152, 0.2, 0.2, 4.4);
         let direct = symmetric_stripline_z0(0.15, 0.0152, 0.4152, 4.4);
         assert!((z - direct).abs() < 1e-9);
+    }
+
+    #[test]
+    fn offset_stripline_needs_the_field_solver() {
+        let offset =
+            TraceGeometry::Stripline { h1_mm: 0.2104, h2_mm: 1.065, er: 4.425, t_mm: 0.0152 };
+        assert!(offset.needs_field_solver());
+        let centred = TraceGeometry::Stripline { h1_mm: 0.3, h2_mm: 0.3, er: 4.4, t_mm: 0.035 };
+        assert!(!centred.needs_field_solver());
+        assert!(
+            !TraceGeometry::Microstrip { h_mm: 0.2, er: 4.4, t_mm: 0.035 }.needs_field_solver()
+        );
     }
 
     #[test]

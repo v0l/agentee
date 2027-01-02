@@ -107,6 +107,7 @@ name = "agentee-layout"
 version = "0.7.0"
 dependencies = [
  "agentee-core",
+ "agentee-sim",
  "serde",
  "serde_json",
  "spade",
@@ -139,6 +140,7 @@ dependencies = [
  "sims-logic",
  "sims-progress",
  "sims-quasistatic",
+ "toml 0.9.12+spec-1.1.0",
  "wgpu",
 ]
 

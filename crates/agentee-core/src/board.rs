@@ -1309,6 +1309,57 @@ impl Board {
     }
 }
 
+pub trait ImpedanceResolver {
+    fn impedance(&self, board: &Board, layer: &str, width_mm: f64, line: Line) -> f64;
+    fn width_for(
+        &self,
+        board: &Board,
+        layer: &str,
+        seed_mm: f64,
+        line: Line,
+        target: f64,
+    ) -> Option<f64>;
+    fn width_range(
+        &self,
+        board: &Board,
+        layer: &str,
+        nominal_mm: f64,
+        line: Line,
+        allow: f64,
+    ) -> (f64, f64);
+}
+
+pub struct FormulaResolver;
+
+impl ImpedanceResolver for FormulaResolver {
+    fn impedance(&self, board: &Board, layer: &str, width_mm: f64, line: Line) -> f64 {
+        board.stackup.geometry(layer).map_or(f64::NAN, |g| g.impedance(width_mm, line))
+    }
+    fn width_for(
+        &self,
+        board: &Board,
+        layer: &str,
+        _seed_mm: f64,
+        line: Line,
+        target: f64,
+    ) -> Option<f64> {
+        board.stackup.geometry(layer).and_then(|g| g.width_for(target, line))
+    }
+    fn width_range(
+        &self,
+        board: &Board,
+        layer: &str,
+        nominal_mm: f64,
+        line: Line,
+        allow: f64,
+    ) -> (f64, f64) {
+        board
+            .stackup
+            .geometry(layer)
+            .map_or((nominal_mm, nominal_mm), |g| g.width_range(nominal_mm, line, allow))
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct LayerAnalysis {
     pub netclass: String,
@@ -1730,14 +1781,16 @@ impl Board {
 
     pub fn impedance_widths(
         &self,
+        resolver: &dyn ImpedanceResolver,
         class: &Netclass,
         layer: &str,
         share: f64,
     ) -> Option<(f64, f64)> {
         class.impedance?;
-        let g = self.stackup.geometry(layer)?;
+        self.stackup.geometry(layer)?;
         let allow = class.impedance_tolerance.0 / 100.0 * share;
-        Some(g.width_range(class.width_on(layer).to_mm(), class.line(), allow))
+        let nominal = class.width_on(layer).to_mm();
+        Some(resolver.width_range(self, layer, nominal, class.line(), allow))
     }
 
     pub fn impedance_gap(&self, class: &Netclass, layer: &str, share: f64) -> Option<f64> {
@@ -1756,19 +1809,25 @@ impl Board {
     }
 
     pub fn analyze(&self) -> Vec<LayerAnalysis> {
+        self.analyze_with(&FormulaResolver)
+    }
+
+    pub fn analyze_with(&self, resolver: &dyn ImpedanceResolver) -> Vec<LayerAnalysis> {
         let mut out = Vec::new();
         for n in &self.netclasses {
             for layer in &n.layers {
                 let Some(g) = self.stackup.geometry(layer) else { continue };
                 let gap = n.line();
                 let width = n.width_on(layer);
-                let z = g.impedance(width.to_mm(), gap);
+                let z = resolver.impedance(self, layer, width.to_mm(), gap);
                 let (impedance_ok, width_for_impedance) = match n.impedance {
                     Some(target) => {
                         let tol = target.0 * n.impedance_tolerance.0 / 100.0;
                         (
                             Some((z - target.0).abs() <= tol),
-                            g.width_for(target.0, gap).map(Length::mm),
+                            resolver
+                                .width_for(self, layer, width.to_mm(), gap, target.0)
+                                .map(Length::mm),
                         )
                     }
                     None => (None, None),
@@ -1931,7 +1990,10 @@ impl Board {
         for a in self.analyze() {
             let at = format!("netclass {} on {}", a.netclass, a.layer);
             let n = n_of(&self.netclasses, &a.netclass);
-            if a.impedance_ok == Some(false) && n.solver != Solver::Field {
+            if a.impedance_ok == Some(false)
+                && n.solver != Solver::Field
+                && !a.geometry.needs_field_solver()
+            {
                 let target = n.impedance.unwrap();
                 let key = if n.widths.contains_key(&a.layer) {
                     format!("widths.\"{}\"", a.layer)

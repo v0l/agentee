@@ -65,7 +65,16 @@ impl Section {
             t += &crate::track_toml(&tr.net, &tr.layer, tr.width.map(|w| w.to_mm()), &pts);
         }
         for v in &self.vias {
-            t += &crate::via_toml(&v.net, v.at.to_mm(), v.via.as_deref().unwrap_or(""));
+            t += &format!("\n[[vias]]\nnet = \"{}\"\nat = {}\n", v.net, pt(v.at.to_mm()));
+            if let Some(via) = &v.via {
+                t += &format!("via = \"{via}\"\n");
+            }
+            if let Some(n) = v.count {
+                t += &format!("count = {n}\n");
+            }
+            if let Some(p) = v.pitch {
+                t += &format!("pitch = {}\n", pt(p.to_mm()));
+            }
         }
         t
     }
@@ -474,5 +483,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn writing_another_section_keeps_vias_as_they_were() {
+        let route = "# plan route\n[[vias]]\nnet = \"A\"\nat = [1.0, 2.0]\ncount = 2\npitch = [1.0, 0.0]\n# end plan route\n";
+        let text = format!("name = \"x\"\n\n{route}");
+        let mut doc = Doc::new(&text).unwrap();
+        let mut s = Section::default();
+        s.track("B", "F.Cu", None, &[[0.0, 0.0], [1.0, 0.0]]);
+        doc.set("planes", s);
+        let out = doc.write(&text).unwrap();
+        assert!(out.contains("# plan planes") && out.contains(route), "{out}");
     }
 }
