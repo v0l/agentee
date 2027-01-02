@@ -24,6 +24,8 @@ All notable changes to agentee are listed here. The format follows
 
 - `check` and `sim` refuse an FDTD port whose pad is outside the sim's `region`, which used to fail as `the FDTD run
   went unstable`, and `check` warns when a part in `[[models]]` is outside it and so is left out.
+- An FDTD run that goes unstable names the driven port, the step and the field and place that blew up, and a GPU driver
+  that drops steps is an error instead of a run with empty fields.
 - The `sdr` example's `sdr-usb` covers its ports and AC caps again after the board was rearranged.
 - `calc impedance` (and the MCP `impedance` tool) refuses a differential pair with a `--coplanar-gap`, as `check` does for a net class, and points at `calc field`, instead of dropping the coplanar gap from the result.
 - Piping a printing command such as `stackups`, `docs` or `list` to `head` no longer panics on a closed pipe. It ends quietly with the pipe signal, as a Unix tool should.
