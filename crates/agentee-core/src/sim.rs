@@ -727,6 +727,10 @@ pub struct Sim {
     pub copper_then: Option<u64>,
 }
 
+pub fn in_region(region: Option<[f64; 4]>, p: [f64; 2]) -> bool {
+    region.is_none_or(|[x0, y0, x1, y1]| p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SimResult {
     pub name: String,
@@ -1357,6 +1361,18 @@ impl SimFile {
                 impedance: p.impedance.unwrap_or(50.0),
             });
         }
+        for p in ports.iter().filter(|p| fdtd && !in_region(self.region, p.at)) {
+            d.error(
+                format!("ports {}", p.name),
+                format!(
+                    "{}.{} at ({:.3}, {:.3}) is outside the region, the port would have no field; grow `region` past it",
+                    layout.parts[p.part].reference,
+                    layout.parts[p.part].pads[p.pad].number,
+                    p.at[0],
+                    p.at[1]
+                ),
+            );
+        }
         if ports.is_empty() && fdtd {
             d.error("ports", "an FDTD simulation needs at least one port");
         }
@@ -1599,12 +1615,23 @@ impl SimFile {
                 continue;
             };
             let layer = part.pads[*a].copper[0].clone();
+            let (a, b) = (center(pi, *a), center(pi, *b));
+            let covered = in_region(self.region, a) || in_region(self.region, b);
+            if fdtd && explicit.is_some() && !covered {
+                d.warn(
+                    &at,
+                    format!(
+                        "is at ({:.3}, {:.3}), outside the region, its model is dropped; grow `region` past it",
+                        a[0], a[1]
+                    ),
+                );
+            }
             elements.push(Element {
                 part: pi,
                 reference: part.reference.clone(),
                 model,
-                a: center(pi, *a),
-                b: center(pi, *b),
+                a,
+                b,
                 layer,
             });
         }
