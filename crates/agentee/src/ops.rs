@@ -1063,23 +1063,28 @@ pub struct ImpedanceQuery<'a> {
 }
 
 pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
-    let geometry = match (q.h, q.er) {
-        (Some(h), Some(er)) => TraceGeometry::Microstrip {
-            h_mm: parse(h, Length::parse, "h")?.to_mm(),
-            er,
-            t_mm: parse(q.t.unwrap_or("1oz"), Length::parse, "t")?.to_mm(),
-        },
+    let (geometry, board, layer) = match (q.h, q.er) {
+        (Some(h), Some(er)) => (
+            TraceGeometry::Microstrip {
+                h_mm: parse(h, Length::parse, "h")?.to_mm(),
+                er,
+                t_mm: parse(q.t.unwrap_or("1oz"), Length::parse, "t")?.to_mm(),
+            },
+            None,
+            None,
+        ),
         _ => {
             let p = q.project.ok_or("give a project with a board, or --h and --er")?;
             let board = board_of(p, q.board)?;
             let layer = q.layer.unwrap_or("F.Cu");
-            board.stackup.geometry(layer).ok_or_else(|| {
+            let geometry = board.stackup.geometry(layer).ok_or_else(|| {
                 format!(
                     "`{layer}` is not a copper layer of {} ({})",
                     board.name,
                     board.stackup.copper_names().join(", ")
                 )
-            })?
+            })?;
+            (geometry, Some(board), Some(layer))
         }
     };
     let gap = calc::Line {
@@ -1102,10 +1107,29 @@ pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
     if let Some(t) = q.target {
         let t = parse(t, Ohms::parse, "target")?;
         v["target_ohm"] = json!(t.0);
-        v["width_for_target_mm"] = match geometry.width_for(t.0, gap) {
-            Some(w) => json!((w * 1e4).round() / 1e4),
-            None => Value::Null,
-        };
+        if geometry.needs_field_solver() {
+            let (Some(board), Some(layer)) = (board, layer) else {
+                return Err("offset stripline needs a board to solve with the field solver".into());
+            };
+            let trace = agentee_sim::xsection::Trace {
+                width: 0.2,
+                diff_gap: gap.diff_gap_mm,
+                coplanar_gap: gap.coplanar_gap_mm,
+            };
+            v["width_for_target_mm"] =
+                match agentee_sim::checks::width_for_field(board, layer, &trace, t.0, false) {
+                    Ok(w) => {
+                        v["solver"] = json!("field");
+                        json!((w * 1e4).round() / 1e4)
+                    }
+                    Err(_) => Value::Null,
+                };
+        } else {
+            v["width_for_target_mm"] = match geometry.width_for(t.0, gap) {
+                Some(w) => json!((w * 1e4).round() / 1e4),
+                None => Value::Null,
+            };
+        }
     }
     if q.width.is_none() && q.target.is_none() {
         return Err("give width, target, or both".into());
