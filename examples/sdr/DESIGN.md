@@ -273,7 +273,7 @@ and capped). 518 vias sit in pads.
 | `sdr-vbus` | DC, VBUS to the buck inputs at 0.93 A | 4.897 V at the bucks; 74 mV of the 103 mV drop is the load switch; both VBUS pin pairs share the current (659 / 271 mA) |
 | `sdr-thermal` | still air, bare board, 4.4 W | FPGA junction 85.9 C, AD9364 102 C, U3 119 C (FX20 at 1.3 W) |
 | `sdr-thermal-fan` | 25 W/m2K both faces | FPGA 60 C, AD9364 78 C, U3 93 C (FX20 at 1.3 W) |
-| `sdr-usb` | FDTD, SuperSpeed TX1 and RX2 lanes | does not run yet, see below |
+| `sdr-usb` | FDTD, SuperSpeed TX1 and RX2 lanes | no result recorded yet, see below |
 
 The board needs airflow. In still air the commercial grade FPGA sits just over its 85 C limit and
 U3 runs hot. The theta_jc figures in the thermal specs are estimates, not datasheet values, and
@@ -299,10 +299,7 @@ both runs predate the FX5.
 - Decide how the board gets more than 900 mA: read the USB-C current advertisement on CC in FX5
   firmware, or add an auxiliary 5 V input; the front end and reference add about 0.6 W.
 
-- Fix the FDTD instability that stops `sdr-usb`: a port on U3.M5 diverges at every cell size
-  tried (0.1 down to 0.035 mm), a port on J1.A2 diverges at 0.1 mm and runs at 0.075 mm, while
-  ports on the 0201 cap pads in the same region are stable. Then run `sdr-usb` and the 5 Gbps
-  channel eye on each lane.
+- Run `sdr-usb` (8 ports, 6.3 Mcells) and then the 5 Gbps channel eye on each lane.
 - Route FX_PCLK (U3.A5 to U1.N14) and FX_D9 (U3.A8 to U1.R8), unrouted since the P1CLK fix.
 - Set U3 in the thermal specs to the FX5 (810 mW max, theta_jc 8.9 C/W), take theta_jc for U1 and
   U2 from their datasheets and rerun `sdr-thermal`; pick a fan, a heatsink on U3, or the

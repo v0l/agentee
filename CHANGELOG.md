@@ -23,6 +23,11 @@ All notable changes to agentee are listed here. The format follows
 
 ### Fixed
 
+- `check` and `sim` refuse an FDTD port whose pad is outside the sim's `region`, which used to fail as `the FDTD run
+  went unstable`, and `check` warns when a part in `[[models]]` is outside it and so is left out.
+- An FDTD run that goes unstable names the driven port, the step and the field and place that blew up, and a GPU driver
+  that drops steps is an error instead of a run with empty fields.
+- The `sdr` example's `sdr-usb` covers its ports and AC caps again after the board was rearranged.
 - `calc impedance`, `calc impedance --target`, `show` and `check` solve an offset stripline
   (plane heights more than 5% apart, such as In1.Cu of `jlcpcb-4l-1.6mm-7628`) with the field
   solver instead of the closed form, which read 6 to 9% high. On CPU that is about 2 s for a

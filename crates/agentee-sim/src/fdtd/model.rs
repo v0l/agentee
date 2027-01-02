@@ -6,7 +6,7 @@ use agentee_core::geom::{self, P};
 use agentee_core::graphic::Bounds;
 use agentee_core::layout::{Layout, ZoneFill};
 use agentee_core::rf::Cx;
-use agentee_core::sim::{Model, Sim as Spec};
+use agentee_core::sim::{Model, Sim as Spec, in_region};
 use sims_field::grid::{Grading, graded, pad};
 
 #[derive(Clone, Debug)]
@@ -337,13 +337,9 @@ impl PcbModel {
                 r: p.impedance,
             });
         }
-        let inside = |p: P| {
-            spec.region
-                .is_none_or(|[x0, y0, x1, y1]| p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1)
-        };
         for e in &spec.elements {
             let Some(s) = sheet(&e.layer) else { continue };
-            if !inside(e.a) && !inside(e.b) {
+            if !in_region(spec.region, e.a) && !in_region(spec.region, e.b) {
                 continue;
             }
             let element = match e.model {
@@ -1085,7 +1081,7 @@ impl PcbModel {
             states: surface.real.len() + 2 * surface.pairs.len(),
         };
         let media = engine::Media { sheets, debye, wires: Vec::new() };
-        Ok((Sim::new(metres, &mats, &pec, &lumped, ports, &resistive, media), surface))
+        Ok((Sim::try_new(metres, &mats, &pec, &lumped, ports, &resistive, media)?, surface))
     }
 
     fn faces(&self) -> (Vec<(crate::loss::Face, f64)>, Vec<[usize; 2]>) {

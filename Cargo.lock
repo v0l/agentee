@@ -5052,7 +5052,7 @@ dependencies = [
 [[package]]
 name = "sims-circuit"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "faer",
  "serde",
@@ -5063,19 +5063,20 @@ dependencies = [
 [[package]]
 name = "sims-field"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "bytemuck",
  "pollster 0.4.0",
  "rayon",
  "sims-progress",
+ "web-time",
  "wgpu",
 ]
 
 [[package]]
 name = "sims-logic"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "serde",
  "sims-progress",
@@ -5084,7 +5085,7 @@ dependencies = [
 [[package]]
 name = "sims-progress"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "web-time",
 ]
@@ -5092,7 +5093,7 @@ dependencies = [
 [[package]]
 name = "sims-quasistatic"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "bytemuck",
  "faer",
@@ -5107,7 +5108,7 @@ dependencies = [
 [[package]]
 name = "sims-rf"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "num-complex",
  "serde",
@@ -5116,7 +5117,7 @@ dependencies = [
 [[package]]
 name = "sims-thermal"
 version = "0.1.0"
-source = "git+https://github.com/v0l/sims?rev=99ab20b26822ac11125e2fefb41a83995ca75b62#99ab20b26822ac11125e2fefb41a83995ca75b62"
+source = "git+https://github.com/v0l/sims?rev=01daa16d83178e29cd96ae52b4a214c3a3cfc482#01daa16d83178e29cd96ae52b4a214c3a3cfc482"
 dependencies = [
  "bytemuck",
  "faer",

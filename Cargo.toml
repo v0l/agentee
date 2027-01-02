@@ -18,12 +18,12 @@ agentee-fab = { path = "crates/agentee-fab" }
 agentee-layout = { path = "crates/agentee-layout" }
 agentee-3d = { path = "crates/agentee-3d" }
 agentee-parts = { path = "crates/agentee-parts" }
-sims-rf = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
-sims-progress = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
-sims-circuit = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
-sims-quasistatic = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
-sims-logic = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
-sims-field = { git = "https://github.com/v0l/sims", rev = "99ab20b26822ac11125e2fefb41a83995ca75b62" }
+sims-rf = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
+sims-progress = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
+sims-circuit = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
+sims-quasistatic = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
+sims-logic = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
+sims-field = { git = "https://github.com/v0l/sims", rev = "01daa16d83178e29cd96ae52b4a214c3a3cfc482" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.9"

@@ -16,6 +16,7 @@ mod reflow;
 mod route_ends;
 mod route_npth;
 mod rules;
+mod sim_region;
 mod testplan;
 mod testpoints;
 mod under_tht;
