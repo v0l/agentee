@@ -1,5 +1,6 @@
 #![allow(dead_code, unused_imports)]
 mod assemble;
+mod broken_pipe;
 mod check;
 mod copy;
 mod deb_depends;

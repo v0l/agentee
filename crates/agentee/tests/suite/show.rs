@@ -2,6 +2,69 @@ use std::path::Path;
 use std::process::Command;
 
 #[test]
+fn calc_impedance_refuses_a_pair_with_a_coplanar_gap() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_agentee"))
+            .args(args)
+            .current_dir(&demo)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned()
+                + &String::from_utf8_lossy(&out.stderr),
+        )
+    };
+    for args in [
+        &[
+            "calc",
+            "impedance",
+            "--layer",
+            "F.Cu",
+            "--width",
+            "0.2mm",
+            "--gap",
+            "0.15mm",
+            "--coplanar-gap",
+            "0.15mm",
+        ],
+        &[
+            "calc",
+            "impedance",
+            "--layer",
+            "F.Cu",
+            "--gap",
+            "0.15mm",
+            "--coplanar-gap",
+            "0.15mm",
+            "--target",
+            "100ohm",
+        ],
+    ] {
+        let (ok, text) = run(args);
+        assert!(!ok, "{args:?} should fail: {text}");
+        assert!(text.contains("coplanar pairs are not modelled"), "{text}");
+        assert!(text.contains("calc field"), "{text}");
+    }
+    let (ok, text) =
+        run(&["calc", "impedance", "--layer", "F.Cu", "--width", "0.2mm", "--gap", "0.15mm"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("\"impedance_ohm\""), "{text}");
+    let (ok, text) = run(&[
+        "calc",
+        "impedance",
+        "--layer",
+        "F.Cu",
+        "--width",
+        "0.2mm",
+        "--coplanar-gap",
+        "0.15mm",
+    ]);
+    assert!(ok, "{text}");
+}
+
+#[test]
 fn show_carries_the_readings_of_a_map_sim() {
     let lna = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/lna");
     let out = Command::new(env!("CARGO_BIN_EXE_agentee"))

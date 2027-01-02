@@ -1090,6 +1090,11 @@ pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
             .transpose()?
             .map(Length::to_mm),
     };
+    if let Some(msg) = gap.coplanar_pair_error() {
+        return Err(format!(
+            "{msg}; use `agentee calc field` for a differential pair with a coplanar ground pour"
+        ));
+    }
     if gap.coplanar_gap_mm.is_some() && !geometry.is_external() {
         return Err("coplanar_gap is only modelled on outer layers".into());
     }

@@ -1896,8 +1896,13 @@ impl Board {
                         ),
                     );
                 }
-                if n.diff_gap.is_some() {
-                    d.error(&at, format!("`{}` sets both `diff_gap` and `coplanar_gap`, coplanar pairs are not modelled", n.name));
+                if let Some(msg) = (Line {
+                    diff_gap_mm: n.diff_gap.map(Length::to_mm),
+                    coplanar_gap_mm: n.coplanar_gap.map(Length::to_mm),
+                })
+                .coplanar_pair_error()
+                {
+                    d.error(&at, format!("`{}` {msg}", n.name));
                 }
                 for l in &n.layers {
                     if matches!(self.stackup.geometry(l), Some(TraceGeometry::Stripline { .. })) {

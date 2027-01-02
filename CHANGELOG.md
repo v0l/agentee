@@ -25,6 +25,8 @@ All notable changes to agentee are listed here. The format follows
 - `check` and `sim` refuse an FDTD port whose pad is outside the sim's `region`, which used to fail as `the FDTD run
   went unstable`, and `check` warns when a part in `[[models]]` is outside it and so is left out.
 - The `sdr` example's `sdr-usb` covers its ports and AC caps again after the board was rearranged.
+- `calc impedance` (and the MCP `impedance` tool) refuses a differential pair with a `--coplanar-gap`, as `check` does for a net class, and points at `calc field`, instead of dropping the coplanar gap from the result.
+- Piping a printing command such as `stackups`, `docs` or `list` to `head` no longer panics on a closed pipe. It ends quietly with the pipe signal, as a Unix tool should.
 - `check` reports boards, schematics, layouts and sims that share a name, as it does symbols and footprints. A command
   that is given such a name, such as `fab`, `route` or `edit pcb`, lists the files and no longer takes the first one.
   So does a file that names one, such as the `board` of a cascade or the `sheets` of a schematic. One that does not
