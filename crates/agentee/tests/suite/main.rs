@@ -1,5 +1,6 @@
 #![allow(dead_code, unused_imports)]
 mod assemble;
+mod broken_pipe;
 mod check;
 mod copy;
 mod deb_depends;
@@ -12,6 +13,7 @@ mod pick_file;
 mod pinswap;
 mod reflow;
 mod route_plane;
+mod saved_meanwhile;
 mod show;
 mod sim_polarity;
 mod testplan;

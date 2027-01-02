@@ -300,6 +300,119 @@ fn a_file_change_under_unsaved_edits_is_a_conflict() {
 }
 
 #[test]
+fn saving_does_not_overwrite_a_change_the_watcher_has_not_reported() {
+    let dir = lna();
+    let mut h = Harness::new(&dir);
+    h.ed_mut().sel = Some(Sel::Part("C1".into()));
+    h.key(Key::R, Modifiers::NONE);
+    h.settle();
+    let mine = h.ed().text();
+    let theirs = format!("# theirs\n{}", h.file());
+    std::fs::write(&h.path, &theirs).unwrap();
+    for _ in 0..2 {
+        h.key(Key::S, Modifiers::COMMAND);
+        assert_eq!(h.file(), theirs);
+        assert!(h.ed().dirty && h.ed().conflict.is_some());
+    }
+    h.ed_mut().keep_mine();
+    h.key(Key::S, Modifiers::COMMAND);
+    assert_eq!(h.file(), mine);
+    assert!(!h.ed().dirty && h.ed().conflict.is_none());
+}
+
+#[test]
+fn keeping_mine_after_undoing_every_edit_can_still_be_saved() {
+    let dir = lna();
+    let mut h = Harness::new(&dir);
+    let first = h.file();
+    h.ed_mut().sel = Some(Sel::Part("C1".into()));
+    h.key(Key::R, Modifiers::NONE);
+    h.settle();
+    std::fs::write(&h.path, format!("# theirs\n{first}")).unwrap();
+    h.key(Key::S, Modifiers::COMMAND);
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.settle();
+    h.ed_mut().keep_mine();
+    h.key(Key::S, Modifiers::COMMAND);
+    assert_eq!(h.file(), first);
+}
+
+#[test]
+fn a_file_that_does_not_parse_cannot_be_taken_over_unsaved_edits() {
+    let dir = lna();
+    let mut h = Harness::new(&dir);
+    h.ed_mut().sel = Some(Sel::Part("C1".into()));
+    h.key(Key::R, Modifiers::NONE);
+    h.settle();
+    let mine = h.ed().text();
+    std::fs::write(&h.path, "[broken\n").unwrap();
+    h.key(Key::S, Modifiers::COMMAND);
+    let ctx = h.ctx.clone();
+    h.ed_mut().take_theirs(&ctx);
+    assert_eq!(h.ed().text(), mine);
+    assert!(h.ed().dirty && h.ed().conflict.is_some() && h.ed().error.is_some());
+}
+
+#[test]
+fn keeping_mine_while_the_engine_runs_is_asked_once() {
+    use agentee_view::engine;
+    let dir = lna();
+    let mut h = Harness::new(&dir);
+    let ctx = h.ctx.clone();
+    h.ed_mut().sel = Some(Sel::Part("C1".into()));
+    h.key(Key::R, Modifiers::NONE);
+    h.settle();
+    let project = Project::load(&dir).unwrap();
+    let form = engine::ResetForm { place: true, ..Default::default() };
+    engine::reset(h.ed_mut(), &ctx, &project, 0, form);
+    std::fs::write(&h.path, format!("# theirs\n{}", h.file())).unwrap();
+    h.project = Project::load(&dir).unwrap();
+    h.st.sync(&ctx, &h.project);
+    assert!(h.ed().conflict.is_some());
+    h.ed_mut().keep_mine();
+    h.settle();
+    assert!(h.ed().dirty && h.ed().conflict.is_none());
+    h.key(Key::S, Modifiers::COMMAND);
+    assert!(h.file() == h.ed().text());
+}
+
+#[test]
+fn what_the_engine_worked_out_is_a_conflict_with_a_file_saved_meanwhile() {
+    use agentee_layout::start::Reset;
+    use agentee_view::engine;
+    let what = Reset { routing: true, ..Default::default() };
+    for place in [true, false] {
+        let dir = lna();
+        let file = dir.join("lna.pcb.toml");
+        let bare =
+            agentee_layout::start::reset(&std::fs::read_to_string(&file).unwrap(), &what).unwrap();
+        std::fs::write(&file, &bare).unwrap();
+        let mut h = Harness::new(&dir);
+        let ctx = h.ctx.clone();
+        let project = Project::load(&dir).unwrap();
+        if place {
+            let form = engine::ResetForm { what, place, seed: 3 };
+            engine::reset(h.ed_mut(), &ctx, &project, 0, form);
+        } else {
+            engine::start(h.ed_mut(), &ctx, &project, 0, None, None, None);
+        }
+        let theirs = format!("# theirs\n{bare}");
+        std::fs::write(&file, &theirs).unwrap();
+        h.project = Project::load(&dir).unwrap();
+        h.st.sync(&ctx, &h.project);
+        h.settle();
+        let mine = h.ed().text();
+        assert!(mine != theirs && mine != bare, "the engine changed nothing");
+        h.key(Key::S, Modifiers::COMMAND);
+        assert!(h.file() == theirs, "what was saved is gone, place {place}");
+        assert!(h.ed().dirty && h.ed().conflict.as_ref() == Some(&theirs));
+        h.ed_mut().keep_mine();
+        h.key(Key::S, Modifiers::COMMAND);
+        assert!(h.file() == mine);
+    }
+}
+
+#[test]
 fn dragging_a_fanout_via_takes_it_out_of_the_rule() {
     use agentee_core::geom::dist;
     use agentee_core::layout::ViaSource;
@@ -439,4 +552,150 @@ fn a_new_layout_comes_with_every_part_placed() {
     let unplaced: Vec<_> = l.diags.iter().filter(|d| d.message.contains("is not placed")).collect();
     assert!(unplaced.is_empty(), "{unplaced:?}");
     assert!(agentee_view::newlayout::create(&p, &dir, &form).is_err(), "names stay unique");
+}
+
+/// Nets A and B leave U1 crossed, so that swapping its two pins untangles them.
+fn crossed() -> PathBuf {
+    let dir = lna();
+    for f in ["lna.sch.toml", "lna.pcb.toml", "lna.board.toml"] {
+        std::fs::remove_file(dir.join(f)).unwrap();
+    }
+    let mut symbol = String::from("name = \"IO\"\nreference = \"U\"\nfootprint = \"IO\"\n");
+    let mut footprint = String::from("name = \"IO\"\nmount = \"smd\"\n");
+    let mut sch = String::from(
+        "name = \"s\"\nboard = \"b\"\n[[parts]]\nref = \"U1\"\nsymbol = \"IO\"\nat = [10.16, 20.32]\n",
+    );
+    for (n, net, y) in [(1, "A", -2.54), (2, "B", 2.54)] {
+        symbol += &format!(
+            "[[pins]]\nnumber = \"{n}\"\nname = \"IO_L{n}P_T0_14\"\ntype = \"bidirectional\"\n\
+             at = [5.08, {y}]\nside = \"right\"\n"
+        );
+        footprint += &format!(
+            "[[pads]]\nnumber = \"{n}\"\nkind = \"smd\"\nshape = \"rect\"\nat = [0, {y}]\n\
+             size = [0.5, 0.5]\nlayers = [\"F.Cu\", \"F.Mask\"]\n"
+        );
+        sch += &format!(
+            "[[parts]]\nref = \"R{n}\"\nsymbol = \"R\"\nvalue = \"1k\"\nat = [{}, 20.32]\n\
+             [[nets]]\nname = \"{net}\"\npins = [\"U1.{n}\", \"R{n}.1\"]\n",
+            20.32 * (n + 1) as f64
+        );
+    }
+    let board = "name = \"b\"\nfab = \"jlcpcb\"\n[outline]\nsize = [30, 20]\n[stackup]\n\
+                 preset = \"jlcpcb-2l-1.6mm\"\n[[netclasses]]\nname = \"Default\"\n\
+                 track_width = \"0.2mm\"\nclearance = \"0.15mm\"\n";
+    let layout = "name = \"l\"\nboard = \"b\"\nschematic = \"s\"\n\
+                  [[footprints]]\nref = \"U1\"\nat = [10, 10]\n\
+                  [[footprints]]\nref = \"R1\"\nat = [20, 14]\n\
+                  [[footprints]]\nref = \"R2\"\nat = [20, 6]\n";
+    for (file, text) in [
+        ("symbols/IO.sym.toml", symbol.as_str()),
+        ("footprints/IO.fp.toml", &footprint),
+        ("s.sch.toml", &sch),
+        ("b.board.toml", board),
+        ("l.pcb.toml", layout),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    dir
+}
+
+/// The pin swap controls of U1.
+struct Swapper {
+    ctx: egui::Context,
+    project: Project,
+    ed: agentee_view::edit::Editor,
+}
+
+impl Swapper {
+    fn frame(&mut self, events: Vec<Event>) -> Vec<(String, Pos2)> {
+        fn texts(shape: &egui::Shape, seen: &mut Vec<(String, Pos2)>) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    seen.push((t.galley.text().into(), t.pos + t.galley.size() / 2.0))
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, seen)),
+                _ => {}
+            }
+        }
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            events,
+            ..Default::default()
+        };
+        let (project, ed) = (&self.project, &mut self.ed);
+        let mut out =
+            self.ctx.run_ui(raw, |ui| agentee_view::engine::pinswap(ui, project, 0, ed, "U1"));
+        out.textures_delta.clear();
+        let mut seen = Vec::new();
+        out.shapes.iter().for_each(|s| texts(&s.shape, &mut seen));
+        seen
+    }
+
+    fn says(&mut self, text: &str) -> bool {
+        self.frame(vec![]).iter().any(|(t, _)| t.contains(text))
+    }
+
+    fn press(&mut self, label: &str) {
+        let seen = self.frame(vec![]);
+        let at = seen.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("{seen:?}")).1;
+        self.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+            self.frame(vec![Event::PointerButton { pos: at, button, pressed, modifiers }]);
+        }
+    }
+
+    fn found(&mut self) {
+        let start = std::time::Instant::now();
+        while !self.says("WRITE TO THE SCHEMATIC") {
+            assert!(start.elapsed() < std::time::Duration::from_secs(60), "no swap was found");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            agentee_view::engine::poll(&mut self.ed, &self.ctx, &self.project, 0);
+        }
+    }
+
+    fn reload(&mut self, dir: &Path) {
+        self.project = Project::load(dir).unwrap();
+        self.ed.sync(&self.ctx, &self.project, 0);
+    }
+}
+
+#[test]
+fn a_pin_swap_is_not_written_over_a_schematic_that_was_reloaded() {
+    for (theirs, while_searching) in [(true, true), (true, false), (false, true), (false, false)] {
+        let dir = crossed();
+        let file = dir.join("s.sch.toml");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let ctx = egui::Context::default();
+        egui_bench::install(&ctx);
+        let project = Project::load(&dir).unwrap();
+        let ed = agentee_view::edit::Editor::open(&project, 0).unwrap();
+        let mut s = Swapper { ctx, project, ed };
+        s.press("PINSWAP");
+        if !while_searching {
+            s.found();
+        }
+        // Somebody swaps the pins by hand, or saves another file.
+        let swapped = read()
+            .replace("\"U1.1\"", "\"U1.x\"")
+            .replace("\"U1.2\"", "\"U1.1\"")
+            .replace("\"U1.x\"", "\"U1.2\"");
+        if theirs {
+            std::fs::write(&file, &swapped).unwrap();
+        } else {
+            let layout = dir.join("l.pcb.toml");
+            let text = std::fs::read_to_string(&layout).unwrap();
+            std::fs::write(&layout, text + "# theirs\n").unwrap();
+        }
+        s.reload(&dir);
+        s.found();
+        s.press("WRITE TO THE SCHEMATIC");
+        assert!(
+            read() == swapped,
+            "theirs {theirs}, while searching {while_searching}: {}",
+            read()
+        );
+        assert_eq!(s.says("s.sch.toml changed since it was read"), theirs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -72,6 +72,11 @@ pub struct Editor {
     pub engine: crate::engine::Panel,
 }
 
+pub(crate) struct Before {
+    pub text: String,
+    disk: String,
+}
+
 impl Editor {
     pub fn open(project: &Project, i: usize) -> Result<Editor, String> {
         let path = project.layouts[i].path.clone();
@@ -296,8 +301,42 @@ impl Editor {
         self.schedule(ctx);
     }
 
+    pub(crate) fn before(&self) -> Before {
+        Before { text: self.doc.to_string(), disk: self.disk.clone() }
+    }
+
+    /// Puts in a text that was worked out from `before`. When somebody saved the file since, what they wrote is not in
+    /// that text: it is a conflict, unless it was one already and `keep_mine` settled it.
+    pub(crate) fn finish(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        i: usize,
+        before: Before,
+        text: &str,
+    ) {
+        let saved = self.disk != before.disk
+            && self.disk != before.text
+            && self.doc.to_string() != before.text;
+        self.replace_text(ctx, project, i, text);
+        if saved {
+            self.conflict = Some(std::mem::replace(&mut self.disk, before.disk));
+            self.dirty = true;
+        }
+    }
+
+    /// The watcher may not have reported a change yet, so the file itself is asked.
     pub fn save(&mut self) -> Result<(), String> {
+        if !self.dirty {
+            return Ok(());
+        }
         let text = self.doc.to_string();
+        if let Ok(Some(now)) = agentee_core::vfs::changed(&self.path, &self.disk)
+            && now != text
+        {
+            self.conflict = Some(now);
+            return Err(format!("{}: changed on disk", self.path.display()));
+        }
         agentee_core::vfs::write(&self.path, &text)
             .map_err(|e| format!("{}: {e}", self.path.display()))?;
         self.disk = text;
@@ -342,6 +381,7 @@ impl Editor {
             Ok(doc) => {
                 self.doc = doc;
                 self.disk = now;
+                self.conflict = None;
                 self.undo.clear();
                 self.redo.clear();
                 self.shown = None;
@@ -355,11 +395,17 @@ impl Editor {
     pub fn keep_mine(&mut self) {
         if let Some(t) = self.conflict.take() {
             self.disk = t;
+            self.dirty = true;
         }
     }
 
     pub fn take_theirs(&mut self, ctx: &egui::Context) {
         let Some(t) = self.conflict.take() else { return };
+        if let Err(e) = t.parse::<DocumentMut>() {
+            self.error = Some(format!("{e}"));
+            self.conflict = Some(t);
+            return;
+        }
         self.undo.push(self.doc.to_string());
         self.disk = t.clone();
         self.restore(ctx, &t);

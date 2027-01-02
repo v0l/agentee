@@ -419,9 +419,8 @@ pub fn write_fills(p: &Project, name: &str) -> Result<Value, String> {
     };
     let entry = &p.layouts[i];
     let path = &entry.path;
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (out, report) = with_fills(&text, &entry.item, Some(path))?;
-    std::fs::write(path, &out).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (out, report) = with_fills(p.text(path)?, &entry.item, Some(path))?;
+    p.rewrite(&[(path, out)])?;
     Ok(report)
 }
 
@@ -1095,6 +1094,11 @@ pub fn impedance(q: &ImpedanceQuery) -> Result<Value, String> {
             .transpose()?
             .map(Length::to_mm),
     };
+    if let Some(msg) = gap.coplanar_pair_error() {
+        return Err(format!(
+            "{msg}; use `agentee calc field` for a differential pair with a coplanar ground pour"
+        ));
+    }
     if gap.coplanar_gap_mm.is_some() && !geometry.is_external() {
         return Err("coplanar_gap is only modelled on outer layers".into());
     }
@@ -1215,11 +1219,8 @@ pub fn route(
                 Some(n) => wanted.contains(&n),
                 None => opts.nets.iter().any(|g| agentee_core::layout::glob(g, net)),
             };
-            let path = &entry.path;
-            let read =
-                || std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
-            let before = read()?;
-            let bare = without_copper(&before, gone)?;
+            let before = p.text(&entry.path)?;
+            let bare = without_copper(before, gone)?;
             let inputs = p.layout_inputs(i)?;
             let open = inputs.resolve(&bare)?.item;
             let result = agentee_layout::autoroute::route(&open, &board.item, opts)?;
@@ -1235,16 +1236,10 @@ pub fn route(
                 })
                 .collect();
             refused = !worse.is_empty() && old == OldCopper::Replace;
-            if write && !refused && after != before {
-                if read()? != before {
-                    return Err(format!(
-                        "{} changed while its nets were routed; nothing is written",
-                        path.display()
-                    ));
-                }
-                std::fs::write(path, &after).map_err(|e| format!("{}: {e}", path.display()))?;
-            }
             actual_written = write && !refused && after != before;
+            if actual_written {
+                p.rewrite(&[(&entry.path, after)])?;
+            }
             result
         }
     };
@@ -1347,8 +1342,7 @@ pub fn tune(
     let result = agentee_core::tune::tune(&entry.item, &board.item, opts)?;
     if write && !result.edits.is_empty() {
         let path = &entry.path;
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+        let mut doc: toml_edit::DocumentMut = p.text(path)?.parse().map_err(|e| format!("{e}"))?;
         let tracks = doc
             .get_mut("tracks")
             .and_then(|v| v.as_array_of_tables_mut())
@@ -1365,7 +1359,7 @@ pub fn tune(
             }
             t["points"] = toml_edit::value(arr);
         }
-        std::fs::write(path, doc.to_string()).map_err(|e| e.to_string())?;
+        p.rewrite(&[(path, doc.to_string())])?;
     }
     Ok(json!({
         "layout": entry.name,
@@ -1397,9 +1391,7 @@ pub fn neck(
     let has_zones = !entry.item.zones.is_empty();
     let mut fills = Value::Null;
     if write && !result.edits.is_empty() {
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+        let mut doc: toml_edit::DocumentMut = p.text(&path)?.parse().map_err(|e| format!("{e}"))?;
         let tracks = doc
             .get_mut("tracks")
             .and_then(|v| v.as_array_of_tables_mut())
@@ -1441,7 +1433,7 @@ pub fn neck(
             text = filled;
             fills = report["fills"].clone();
         }
-        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        p.rewrite(&[(&path, text)])?;
     }
     Ok(json!({
         "layout": layout_name,
@@ -1973,7 +1965,9 @@ pub fn testpoints(root: &Path, name: &str, o: &TestpointOptions) -> Result<Value
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         p.relayout(i, &text)?;
         let (out, report) = with_fills(&text, &p.layouts[i].item, Some(&path))?;
-        std::fs::write(&path, out).map_err(|e| format!("{}: {e}", path.display()))?;
+        agentee_core::vfs::rewrite(&[(&path, &text, &out)]).map_err(|e| {
+            format!("the test points of `{layout_name}` are written, but its zones are not filled again, run `agentee fill {layout_name}`: {e}")
+        })?;
         Some(report)
     } else {
         None
@@ -2057,7 +2051,7 @@ fn solve_place(root: &Path, name: &str, a: &PlaceArgs) -> Result<Solved, String>
         let why: Vec<String> = d.list.iter().map(|x| x.message.clone()).collect();
         return Err(format!("{}: {}", path.display(), why.join(", ")));
     };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = p.text(path)?.to_string();
     let mut fast: Vec<String> = file.interfaces.iter().flat_map(|f| f.nets.clone()).collect();
     for pr in &file.pairs {
         fast.push(pr.p.clone());
@@ -2159,19 +2153,22 @@ pub fn place(root: &Path, name: &str, a: &PlaceArgs) -> Result<Value, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     agentee_layout::start::write_placements(&mut doc, &r.placements)?;
     agentee_layout::start::move_board_texts(&mut doc, &r.texts_moved);
-    std::fs::write(&path, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))?;
+    agentee_core::vfs::rewrite(&[(&path, &text, &doc.to_string())])?;
     let p = load(root)?;
     let i = layout_index(&p, &layout_name)?;
     let layout = &p.layouts[i].item;
     let board = &p.boards.iter().find(|b| b.name == layout.board).ok_or("board is missing")?.item;
     let (moved, failing) = layout.settle_labels(board);
+    let mut doc: toml_edit::DocumentMut = p.text(&path)?.parse().map_err(|e| format!("{e}"))?;
     if !moved.is_empty() {
         agentee_layout::start::write_labels(&mut doc, &moved)?;
-        std::fs::write(&path, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
+    let (text, fills) = with_fills(&doc.to_string(), layout, Some(&path))?;
+    p.rewrite(&[(&path, text)]).map_err(|e| {
+        format!("the placement of `{layout_name}` is written, but its labels are not moved and its zones not filled again, run `agentee silk {layout_name}` and `agentee fill {layout_name}`: {e}")
+    })?;
     out["labels_moved"] = json!(moved.len());
     out["labels_failing"] = json!(failing);
-    let fills = write_fills(&p, &layout_name)?;
     out["written"] = json!(true);
     out["fills"] = fills["fills"].clone();
     out["total_ms"] = json!(started.elapsed().as_millis());
@@ -2233,8 +2230,7 @@ pub fn layout_engine(root: &Path, name: &str, a: &LayoutArgs) -> Result<Value, S
     let i = layout_index(&p, name)?;
     let path = p.layouts[i].path.clone();
     let inputs = p.layout_inputs(i)?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (text, seeded) = seed_unplaced(root, name, &p, i, a, text)?;
+    let (text, seeded) = seed_unplaced(root, name, &p, i, a, p.text(&path)?.to_string())?;
     agentee_layout::negotiate::show_progress(a.progress);
     let started = std::time::Instant::now();
     let progress = |e: agentee_layout::Event| {
@@ -2268,7 +2264,7 @@ pub fn layout_engine(root: &Path, name: &str, a: &LayoutArgs) -> Result<Value, S
             .map_err(|e| format!("{}: {e}", path.display()))?,
     };
     if a.write && (seeded.is_some() || r.text != text) {
-        std::fs::write(&path, &r.text).map_err(|e| e.to_string())?;
+        p.rewrite(&[(&path, r.text.clone())])?;
     }
     let mut v = serde_json::to_value(&r).unwrap_or_default();
     if let Some(parts) = seeded {
@@ -2350,8 +2346,8 @@ pub fn fit(root: &Path, name: &str, a: &FitArgs) -> Result<Value, String> {
     let i = layout_index(&p, name)?;
     let path = p.layouts[i].path.clone();
     let inputs = p.layout_inputs(i)?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let r = agentee_layout::fit::fit(&inputs, &text, &a.ask)
+    let text = p.text(&path)?;
+    let r = agentee_layout::fit::fit(&inputs, text, &a.ask)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let mut v = serde_json::to_value(&r).unwrap_or_default();
     v["table"] = json!(r.table());
@@ -2360,9 +2356,8 @@ pub fn fit(root: &Path, name: &str, a: &FitArgs) -> Result<Value, String> {
     {
         let board = &p.layouts[i].item.board;
         let entry = p.boards.iter().find(|b| &b.name == board).ok_or("board is missing")?;
-        let src = std::fs::read_to_string(&entry.path)
-            .map_err(|e| format!("{}: {e}", entry.path.display()))?;
-        let mut doc: toml_edit::DocumentMut = src.parse().map_err(|e| format!("{e}"))?;
+        let mut doc: toml_edit::DocumentMut =
+            p.text(&entry.path)?.parse().map_err(|e| format!("{e}"))?;
         let outline = doc
             .get_mut("outline")
             .and_then(|o| o.as_table_like_mut())
@@ -2372,14 +2367,12 @@ pub fn fit(root: &Path, name: &str, a: &FitArgs) -> Result<Value, String> {
         size.push(best.width);
         size.push(best.height);
         outline.insert("size", toml_edit::value(size));
-        std::fs::write(&entry.path, doc.to_string())
-            .map_err(|e| format!("{}: {e}", entry.path.display()))?;
         let bare = agentee_layout::start::reset(
-            &text,
+            text,
             &agentee_layout::start::Reset { routing: true, ..Default::default() },
         )?;
         let placed = agentee_layout::write_moves(&bare, &best.moves)?;
-        std::fs::write(&path, placed).map_err(|e| format!("{}: {e}", path.display()))?;
+        p.rewrite(&[(&entry.path, doc.to_string()), (&path, placed)])?;
         silk(root, name, false, true)?;
         v["written"] = json!([entry.path.display().to_string(), path.display().to_string()]);
     }
@@ -2404,9 +2397,7 @@ pub fn pinswap(
         .find(|s| s.name == layout.schematic)
         .ok_or("the layout's schematic is missing")?
         .item;
-    let text = std::fs::read_to_string(&entry.path)
-        .map_err(|e| format!("{}: {e}", entry.path.display()))?;
-    let file: agentee_core::layout::LayoutFile = agentee_core::project::parse(&text)
+    let file: agentee_core::layout::LayoutFile = agentee_core::project::parse(p.text(&entry.path)?)
         .map_err(|(at, m)| format!("{}: {at}: {m}", entry.path.display()))?;
     let r = agentee_layout::pinswap::run(layout, board, sch, &file, part, seed)?;
     let mut v = serde_json::to_value(&r).unwrap_or_default();
@@ -2414,16 +2405,14 @@ pub fn pinswap(
         let mut edited = Vec::new();
         for s in &p.schematics {
             let at = |e: String| format!("{}: {e}", s.path.display());
-            let src = std::fs::read_to_string(&s.path).map_err(|e| at(e.to_string()))?;
+            let src = p.text(&s.path)?;
             if let Some(out) =
-                agentee_layout::pinswap::rewrite(&src, sch, part, &r.swaps).map_err(at)?
+                agentee_layout::pinswap::rewrite(src, sch, part, &r.swaps).map_err(at)?
             {
-                edited.push((&s.path, out));
+                edited.push((s.path.as_path(), out));
             }
         }
-        for (path, out) in &edited {
-            std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
+        p.rewrite(&edited)?;
         let written: Vec<_> = edited.iter().map(|(path, _)| path.display().to_string()).collect();
         v["written"] = json!(written);
     }

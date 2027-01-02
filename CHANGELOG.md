@@ -27,6 +27,8 @@ All notable changes to agentee are listed here. The format follows
   solver instead of the closed form, which read 6 to 9% high. On CPU that is about 2 s for a
   width solve and 1 s for `check` on `examples/demo`. `route` and `neck` hold the impedance
   width range on those layers with the same solver.
+- `calc impedance` (and the MCP `impedance` tool) refuses a differential pair with a `--coplanar-gap`, as `check` does for a net class, and points at `calc field`, instead of dropping the coplanar gap from the result.
+- Piping a printing command such as `stackups`, `docs` or `list` to `head` no longer panics on a closed pipe. It ends quietly with the pipe signal, as a Unix tool should.
 - `check` reports boards, schematics, layouts and sims that share a name, as it does symbols and footprints. A command
   that is given such a name, such as `fab`, `route` or `edit pcb`, lists the files and no longer takes the first one.
   So does a file that names one, such as the `board` of a cascade or the `sheets` of a schematic. One that does not
@@ -40,6 +42,14 @@ All notable changes to agentee are listed here. The format follows
 - `route --reroute` no longer deletes the old tracks and vias when it stops with an error, as with a
   mistyped via name.
 - `reflow` reports an error listing both paths when two folders hold a `.reflow.toml` with the same name, instead of using whichever the search reached first.
+- `layout`, `place`, `fit`, `fill`, `neck`, `tune` and `pinswap` no longer write over what somebody else saved in the
+  file while they ran. They stop and name the file, as `route --reroute` does. So does `testpoints` when it fills the
+  zones again.
+- `edit` stops when the file it changes was saved while it ran, and writes no other file. Before, it put back the old
+  text of every file of the project that was saved meanwhile. It also no longer rewrites files that have Windows line
+  endings and that it did not change, and it says so when the edit is written but the zones are not filled again.
+- `view` asks before a save or a run of the engine replaces what somebody else has just saved in the layout, and
+  a pin swap does not write over a schematic that has changed.
 
 ## [0.7.0] - 2027-01-01
 

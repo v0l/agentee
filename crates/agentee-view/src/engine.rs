@@ -1,6 +1,6 @@
-use crate::edit::Editor;
+use crate::edit::{Before, Editor};
 use agentee_core::engine::{PHASES, default_phases};
-use agentee_core::project::Project;
+use agentee_core::project::{LayoutInputs, Project};
 use agentee_core::units::{Length, trim};
 use agentee_layout::pinswap::PinSwap;
 use agentee_layout::score::Score;
@@ -8,6 +8,7 @@ use agentee_layout::start::Reset;
 use agentee_layout::{Event, PhaseReport, Run, RunReport};
 use egui::Ui;
 use egui_bench::prelude::*;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
@@ -25,7 +26,7 @@ struct Job {
     started: Instant,
     phase: Option<(String, Instant)>,
     done: Vec<PhaseReport>,
-    base: String,
+    before: Before,
 }
 
 struct Last {
@@ -35,8 +36,21 @@ struct Last {
     seconds: f32,
 }
 
-type Swapped = (String, Result<PinSwap, String>);
-type TextJob = (String, Instant, mpsc::Receiver<Result<String, String>>);
+/// A pin swap, with the project it was worked out from.
+struct Swap {
+    found: PinSwap,
+    inputs: Arc<LayoutInputs>,
+    schematics: Vec<(PathBuf, String)>,
+}
+
+type Swapped = (String, Result<Swap, String>);
+
+struct TextJob {
+    what: String,
+    started: Instant,
+    rx: mpsc::Receiver<Result<String, String>>,
+    before: Before,
+}
 
 #[derive(Default)]
 pub struct Panel {
@@ -114,6 +128,7 @@ pub fn reset(ed: &mut Editor, ctx: &egui::Context, project: &Project, i: usize, 
             return;
         }
     };
+    let before = ed.before();
     let (tx, rx) = mpsc::channel();
     let wake = ctx.clone();
     std::thread::spawn(move || {
@@ -123,7 +138,8 @@ pub fn reset(ed: &mut Editor, ctx: &egui::Context, project: &Project, i: usize, 
         wake.request_repaint();
     });
     ed.engine.error = None;
-    ed.engine.text_job = Some(("placing".into(), Instant::now(), rx));
+    ed.engine.text_job =
+        Some(TextJob { what: "placing".into(), started: Instant::now(), rx, before });
 }
 
 pub fn reset_dialog(ui: &mut Ui, project: &Project, i: usize, ed: &mut Editor) {
@@ -181,12 +197,12 @@ pub fn start(
             return;
         }
     };
-    let text = ed.text();
+    let before = ed.before();
+    let text = before.text.clone();
     let (tx, rx) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let halt = stop.clone();
     let wake = ctx.clone();
-    let base = text.clone();
     std::thread::spawn(move || {
         let send = |m: Msg| {
             let _ = tx.send(m);
@@ -201,23 +217,19 @@ pub fn start(
     });
     ed.engine.error = None;
     ed.engine.job =
-        Some(Job { rx, stop, started: Instant::now(), phase: None, done: Vec::new(), base });
+        Some(Job { rx, stop, started: Instant::now(), phase: None, done: Vec::new(), before });
 }
 
 pub fn poll(ed: &mut Editor, ctx: &egui::Context, project: &Project, i: usize) {
-    if let Some((_, _, rx)) = &ed.engine.text_job {
-        match rx.try_recv() {
-            Ok(r) => {
-                ed.engine.text_job = None;
-                match r {
-                    Ok(t) => ed.replace_text(ctx, project, i, &t),
-                    Err(e) => ed.engine.error = Some(e),
-                }
-            }
+    if let Some(job) = ed.engine.text_job.take() {
+        match job.rx.try_recv() {
+            Ok(Ok(t)) => ed.finish(ctx, project, i, job.before, &t),
+            Ok(Err(e)) => ed.engine.error = Some(e),
             Err(mpsc::TryRecvError::Empty) => {
+                ed.engine.text_job = Some(job);
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
-            Err(mpsc::TryRecvError::Disconnected) => ed.engine.text_job = None,
+            Err(mpsc::TryRecvError::Disconnected) => {}
         }
     }
     if let Some(rx) = &ed.engine.swap_job
@@ -246,8 +258,8 @@ pub fn poll(ed: &mut Editor, ctx: &egui::Context, project: &Project, i: usize) {
     let Some(job) = ed.engine.job.take() else { return };
     match r {
         Ok(r) => {
-            if r.text != job.base {
-                ed.replace_text(ctx, project, i, &r.text);
+            if r.text != job.before.text {
+                ed.finish(ctx, project, i, job.before, &r.text);
             }
             ed.engine.last = Some(Last {
                 phases: r.phases,
@@ -328,11 +340,9 @@ pub fn panel(ui: &mut Ui, project: &Project, i: usize, ed: &mut Editor) {
             );
             phase_table(ui, &job.done);
         }
-        if let Some((what, t, _)) = &ed.engine.text_job {
-            readouts(
-                ui,
-                &[(what.as_str(), format!("{:.0} s", t.elapsed().as_secs_f32()), READOUT)],
-            );
+        if let Some(job) = &ed.engine.text_job {
+            let time = format!("{:.0} s", job.started.elapsed().as_secs_f32());
+            readouts(ui, &[(job.what.as_str(), time, READOUT)]);
         }
         if let Some(e) = &ed.engine.error {
             status(ui, false, e);
@@ -546,13 +556,14 @@ pub fn pinswap(ui: &mut Ui, project: &Project, i: usize, ed: &mut Editor, part: 
             lamp(ui, "searching", true, false);
         }
     });
-    let Some((who, r)) = &ed.engine.swap else { return };
+    let Some((who, r)) = &mut ed.engine.swap else { return };
     if who != part {
         return;
     }
     match r {
         Err(e) => status(ui, false, e),
-        Ok(s) => {
+        Ok(swap) => {
+            let s = &swap.found;
             readouts(
                 ui,
                 &[
@@ -564,13 +575,13 @@ pub fn pinswap(ui: &mut Ui, project: &Project, i: usize, ed: &mut Editor, part: 
             if !s.swaps.is_empty()
                 && ui.add(Key::new("write to the schematic").solid(READOUT)).clicked()
             {
-                let swaps = s.swaps.clone();
-                let note = ed
-                    .inputs(project, i)
-                    .and_then(|x| write_swaps(project, &x.schematic, part, &swaps))
-                    .unwrap_or_else(|e| e);
-                ed.engine.swap_note = Some(note);
-                ed.engine.swap = None;
+                match write_swaps(swap, part) {
+                    Ok(note) => {
+                        ed.engine.swap_note = Some(note);
+                        ed.engine.swap = None;
+                    }
+                    Err(e) => *r = Err(e),
+                }
             }
         }
     }
@@ -589,6 +600,11 @@ fn start_swap(ed: &mut Editor, project: &Project, i: usize, part: &str, ctx: &eg
     };
     let layout = ed.layout(project, i).clone();
     let text = ed.text();
+    let schematics = project.schematics.iter().map(|s| {
+        let text = project.text(&s.path)?;
+        Ok((s.path.clone(), text.to_string()))
+    });
+    let schematics = schematics.collect::<Result<Vec<_>, String>>();
     let part = part.to_string();
     let (tx, rx) = mpsc::channel();
     let wake = ctx.clone();
@@ -604,7 +620,8 @@ fn start_swap(ed: &mut Editor, project: &Project, i: usize, part: &str, ctx: &eg
                     &part,
                     1,
                 )
-            });
+            })
+            .and_then(|found| Ok(Swap { found, inputs, schematics: schematics? }));
         let _ = tx.send((part, r));
         wake.request_repaint();
     });
@@ -613,21 +630,18 @@ fn start_swap(ed: &mut Editor, project: &Project, i: usize, part: &str, ctx: &eg
     ed.engine.swap_note = None;
 }
 
-fn write_swaps(
-    project: &Project,
-    schematic: &agentee_core::schematic::Schematic,
-    part: &str,
-    swaps: &[agentee_layout::pinswap::Swap],
-) -> Result<String, String> {
+fn write_swaps(swap: &Swap, part: &str) -> Result<String, String> {
+    let (swaps, schematic) = (&swap.found.swaps, &swap.inputs.schematic);
     let mut edited = Vec::new();
-    for s in &project.schematics {
-        let at = |e: String| format!("{}: {e}", s.path.display());
-        let src = agentee_core::vfs::read_to_string(&s.path).map_err(|e| at(e.to_string()))?;
-        let out = agentee_layout::pinswap::rewrite(&src, schematic, part, swaps).map_err(at)?;
-        edited.extend(out.map(|out| (&s.path, out)));
+    for (path, before) in &swap.schematics {
+        let out = agentee_layout::pinswap::rewrite(before, schematic, part, swaps)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        edited.extend(out.map(|out| (path, before, out)));
     }
-    for (path, out) in &edited {
-        agentee_core::vfs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
+    let files: Vec<_> = edited
+        .iter()
+        .map(|(p, before, out)| (p.as_path(), before.as_str(), out.as_str()))
+        .collect();
+    agentee_core::vfs::rewrite(&files)?;
     Ok(format!("{} swaps written into {} schematic files", swaps.len(), edited.len()))
 }

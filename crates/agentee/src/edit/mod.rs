@@ -379,23 +379,6 @@ pub fn comma(list: String) -> Vec<String> {
     list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if p.is_dir() {
-            if !name.starts_with('.') && name != "target" && name != "node_modules" {
-                walk(&p, out);
-            }
-        } else if Kind::of(&p).is_some() {
-            out.push(p);
-        }
-    }
-}
-
 pub struct Session {
     pub root: PathBuf,
     pub project: Project,
@@ -410,25 +393,26 @@ impl Session {
     pub fn open(root: &Path) -> Result<Self, String> {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let project = Project::load(&root).map_err(|e| format!("{}: {e}", root.display()))?;
-        let mut files = Vec::new();
-        walk(&root, &mut files);
         let mut docs = BTreeMap::new();
         let mut broken = Vec::new();
         let mut unparsed = Vec::new();
-        for f in files {
-            let text = std::fs::read_to_string(&f).map_err(|e| e.to_string());
-            match text.and_then(|t| t.parse::<DocumentMut>().map_err(|e| e.to_string())) {
+        for (f, text) in project.texts() {
+            match text.parse::<DocumentMut>() {
                 Ok(doc) => {
-                    docs.insert(f, doc);
+                    docs.insert(f.to_path_buf(), doc);
                 }
                 Err(e) => {
                     broken.push(format!("{}: {e}", f.display()));
-                    unparsed.push(f);
+                    unparsed.push(f.to_path_buf());
                 }
             }
         }
         for d in &project.failures {
-            if let Some(f) = &d.file {
+            let Some(f) = &d.file else { continue };
+            if project.text(f).is_err() {
+                broken.push(format!("{}: {}", f.display(), d.message));
+                unparsed.push(f.clone());
+            } else {
                 broken.push(format!("{}: does not load, fix it first: {}", f.display(), d.message));
             }
         }
@@ -594,17 +578,19 @@ impl Session {
         self.docs.get(path).and_then(|d| d.get("board")).and_then(|v| v.as_str()).map(String::from)
     }
 
-    fn commit(&mut self) -> Result<Vec<PathBuf>, String> {
+    fn commit(&self) -> Result<Vec<PathBuf>, String> {
         let mut changed = Vec::new();
         for (path, doc) in &self.docs {
-            let before = std::fs::read_to_string(path).unwrap_or_default();
-            let after = doc.to_string();
-            if before != after {
-                std::fs::write(path, &after).map_err(|e| format!("{}: {e}", path.display()))?;
-                changed.push(path.clone());
+            let (before, after) = (self.project.text(path)?, doc.to_string());
+            // A document is not printed with the line endings it was read with.
+            if before != after
+                && before.parse::<DocumentMut>().is_ok_and(|doc| doc.to_string() != after)
+            {
+                changed.push((path.as_path(), after));
             }
         }
-        Ok(changed)
+        self.project.rewrite(&changed)?;
+        Ok(changed.into_iter().map(|(path, _)| path.to_path_buf()).collect())
     }
 
     pub fn finish(
@@ -628,8 +614,11 @@ impl Session {
             .map(|p| self.name_of(p))
             .collect();
         for name in stored {
-            let p = crate::ops::load(&self.root)?;
-            let r = crate::ops::write_fills(&p, &name)?;
+            let r = crate::ops::load(&self.root)
+                .and_then(|p| crate::ops::write_fills(&p, &name))
+                .map_err(|e| {
+                    format!("the edit of `{name}` is written, but its zones are not filled again, run `agentee fill {name}`: {e}")
+                })?;
             refill.push((name, r));
         }
         let p = crate::ops::load_checked(&self.root)?;
@@ -843,4 +832,62 @@ pub fn run_one(
     let opts = Opts::split(args, bools(kind, cmd))?;
     let report = handler(&mut s, &path, opts)?;
     s.finish(report.log, report.facts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_leaves_what_others_wrote_while_it_ran() {
+        let d = std::env::temp_dir().join(format!("agentee-edit-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.sch.toml"), d.join("b.sch.toml"));
+        std::fs::write(&a, "name = \"a\"\n").unwrap();
+        std::fs::write(&b, "name = \"b\"\n").unwrap();
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        let note = |s: &mut Session| {
+            let path = s.target(Kind::Schematic, "a").unwrap();
+            run_line(s, &path, Kind::Schematic, "note \"mine\" 10,10").unwrap();
+        };
+
+        let mut s = Session::open(&d).unwrap();
+        note(&mut s);
+        std::fs::write(&b, "name = \"b\"\n# theirs\n").unwrap();
+        assert_eq!(s.commit().unwrap().len(), 1);
+        assert!(read(&a).contains("mine"));
+        assert_eq!(read(&b), "name = \"b\"\n# theirs\n");
+
+        let mut s = Session::open(&d).unwrap();
+        note(&mut s);
+        std::fs::write(&a, "name = \"a\"\n# theirs\n").unwrap();
+        assert!(s.commit().unwrap_err().contains("changed since it was read"));
+        assert_eq!(read(&a), "name = \"a\"\n# theirs\n");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_edit_does_not_write_a_file_it_did_not_change() {
+        let d = std::env::temp_dir().join(format!("agentee-edit-crlf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.sch.toml");
+        let others = [
+            ("b.sch.toml", "name = \"b\"\r\n\r\n[[parts]]\r\nref = \"R1\" # mine\r\n"),
+            ("c.sch.toml", "\u{feff}name = \"c\"\n"),
+        ];
+        std::fs::write(&a, "name = \"a\"\n").unwrap();
+        for (file, text) in others {
+            std::fs::write(d.join(file), text).unwrap();
+        }
+        let mut s = Session::open(&d).unwrap();
+        let path = s.target(Kind::Schematic, "a").unwrap();
+        run_line(&mut s, &path, Kind::Schematic, "note \"mine\" 10,10").unwrap();
+        assert_eq!(s.commit().unwrap(), [path]);
+        for (file, text) in others {
+            assert_eq!(std::fs::read_to_string(d.join(file)).unwrap(), text);
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

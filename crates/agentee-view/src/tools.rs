@@ -463,6 +463,7 @@ impl Canvas<'_> {
         }
         if key(cmd, Key::S)
             && let Err(e) = ed.save()
+            && ed.conflict.is_none()
         {
             ed.error = Some(e);
         }
@@ -706,6 +707,7 @@ pub fn toolbar(ui: &mut Ui, project: &Project, i: usize, ed: &mut Editor) {
     let save = if ed.dirty { save.solid(READOUT) } else { save.outline(VALUE) };
     if ui.add(save).on_hover_text("write the edits to the layout file, ctrl+S").clicked()
         && let Err(e) = ed.save()
+        && ed.conflict.is_none()
     {
         ed.error = Some(e);
     }

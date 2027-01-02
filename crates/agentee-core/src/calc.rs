@@ -17,6 +17,15 @@ impl Line {
     pub fn coplanar(gap_mm: f64) -> Line {
         Line { diff_gap_mm: None, coplanar_gap_mm: Some(gap_mm) }
     }
+
+    pub fn coplanar_pair(&self) -> bool {
+        self.diff_gap_mm.is_some() && self.coplanar_gap_mm.is_some()
+    }
+
+    pub fn coplanar_pair_error(&self) -> Option<&'static str> {
+        self.coplanar_pair()
+            .then_some("sets both `diff_gap` and `coplanar_gap`, coplanar pairs are not modelled")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -289,6 +298,19 @@ mod tests {
         assert!(
             !TraceGeometry::Microstrip { h_mm: 0.2, er: 4.4, t_mm: 0.035 }.needs_field_solver()
         );
+    }
+
+    #[test]
+    fn coplanar_pair_check_flags_only_both_gaps() {
+        assert!(Line { diff_gap_mm: Some(0.15), coplanar_gap_mm: Some(0.15) }.coplanar_pair());
+        assert!(!Line::differential(0.15).coplanar_pair());
+        assert!(!Line::coplanar(0.15).coplanar_pair());
+        assert!(!Line::SINGLE.coplanar_pair());
+        assert_eq!(
+            Line { diff_gap_mm: Some(0.15), coplanar_gap_mm: Some(0.15) }.coplanar_pair_error(),
+            Some("sets both `diff_gap` and `coplanar_gap`, coplanar pairs are not modelled")
+        );
+        assert!(Line::differential(0.15).coplanar_pair_error().is_none());
     }
 
     #[test]

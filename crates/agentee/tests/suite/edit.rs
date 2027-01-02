@@ -1097,7 +1097,7 @@ fn removing_the_first_pin_leaves_the_list_tidy() {
     assert!(text.contains("no_connect = [\"R2.2\"]"), "{text}");
 }
 
-fn example(name: &str, tag: &str) -> PathBuf {
+pub fn example(name: &str, tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("agentee-edit-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     crate::copy::copy(

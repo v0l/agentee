@@ -1293,6 +1293,20 @@ mod tests {
     }
 
     #[test]
+    fn impedance_refuses_a_pair_with_a_coplanar_gap() {
+        let call = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "impedance", "arguments": { "layer": "F.Cu", "width": "0.2mm", "gap": "0.15mm", "coplanar_gap": "0.15mm" } } });
+        let r = handle(&demo(), &call).unwrap();
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("coplanar pairs are not modelled"), "{text}");
+        assert!(text.contains("calc field"), "{text}");
+
+        let call = json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "impedance", "arguments": { "layer": "F.Cu", "width": "0.2mm", "gap": "0.15mm" } } });
+        let r = handle(&demo(), &call).unwrap();
+        assert_ne!(r["result"]["isError"], true, "{r}");
+    }
+
+    #[test]
     fn tool_errors_are_results_not_protocol_errors() {
         let call = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "show_item", "arguments": { "name": "missing" } } });
         let r = handle(&demo(), &call).unwrap();
