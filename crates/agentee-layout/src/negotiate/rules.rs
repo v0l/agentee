@@ -407,9 +407,21 @@ impl Rules {
                 })
                 .collect();
             let neck = class.and_then(|c| c.neckdown).map(|l| l.to_mm()).unwrap_or(NECKDOWN);
+            let used = copper.iter().enumerate().map(|(i, l)| {
+                track[i]
+                    || layout
+                        .parts
+                        .iter()
+                        .flat_map(|p| p.pads.iter())
+                        .any(|p| p.net == Some(n) && p.copper.iter().any(|c| c == l))
+            });
             let narrowest = copper
                 .iter()
-                .map(|l| {
+                .zip(used)
+                .map(|(l, usable)| {
+                    if !usable {
+                        return rules.min_width;
+                    }
                     class
                         .and_then(|c| {
                             board.impedance_widths(
