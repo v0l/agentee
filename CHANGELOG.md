@@ -11,6 +11,10 @@ All notable changes to agentee are listed here. The format follows
 - `route --reroute --allow-worse` (MCP `allow_worse`) writes the board also when a net has more open
   connections than before.
 
+### Fixed
+
+- `edit pcb` refills zones stored as `[[fills]]` again, not only as an inline `fills = [...]`.
+
 ### Changed
 
 - `route --reroute` writes nothing when a net would have more open connections than before, and

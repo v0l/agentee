@@ -1097,6 +1097,13 @@ fn removing_the_first_pin_leaves_the_list_tidy() {
     assert!(text.contains("no_connect = [\"R2.2\"]"), "{text}");
 }
 
+#[test]
+fn an_edit_refills_zones_stored_as_fills_tables() {
+    let d = example("ladder-vcf", "refill-tables");
+    let (out, _, _) = run(&d, &["edit", "pcb", "ladder-vcf", "place", "RV1", "3,3"]);
+    assert!(out.contains("ladder-vcf: refilled 1 zones"), "{out}");
+}
+
 pub fn example(name: &str, tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("agentee-edit-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);

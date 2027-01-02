@@ -605,11 +605,10 @@ impl Session {
             .iter()
             .filter(|p| Kind::of(p) == Some(Kind::Layout))
             .filter(|p| {
-                self.docs
-                    .get(p.as_path())
-                    .and_then(|d| d.get("fills"))
-                    .and_then(|f| f.as_array())
-                    .is_some_and(|a| !a.is_empty())
+                self.docs.get(p.as_path()).and_then(|d| d.get("fills")).is_some_and(|f| {
+                    f.as_array().is_some_and(|a| !a.is_empty())
+                        || f.as_array_of_tables().is_some_and(|a| !a.is_empty())
+                })
             })
             .map(|p| self.name_of(p))
             .collect();
