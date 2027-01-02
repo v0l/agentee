@@ -19,6 +19,7 @@ All notable changes to agentee are listed here. The format follows
   with the same exit code.
 - `route --reroute` reports `removed_tracks` and `removed_vias`, and keeps the copper of a plane
   net named exactly, so a reroute of `GND` no longer drops its stitching vias.
+- `layout` says so when routing anew deletes the old route of a net that the schematic no longer has.
 
 ### Fixed
 
@@ -50,6 +51,14 @@ All notable changes to agentee are listed here. The format follows
   endings and that it did not change, and it says so when the edit is written but the zones are not filled again.
 - `view` asks before a save or a run of the engine replaces what somebody else has just saved in the layout, and
   a pin swap does not write over a schematic that has changed.
+- `layout --from finish` keeps the vias of the route that name no `via`, and all of a `count`. It took them out and
+  routed those connections again without a word.
+- `layout --from finish` stops at a via of the route whose `via` the board does not have, and names it. It took that
+  out too.
+- `layout` keeps `count`, `pitch` and a missing `via` of the vias in one section when it writes another.
+- A via with `via = ""`, as older versions wrote it, gets the via of its net class everywhere. `check` and `view` took
+  the first via of the board.
+- A via with a `count` and no `pitch` is one via. It was drawn as many on one spot, next to the error about it.
 
 ## [0.7.0] - 2027-01-01
 
